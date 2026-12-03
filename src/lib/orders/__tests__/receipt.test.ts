@@ -51,6 +51,22 @@ describe('buildReceiptLines', () => {
   })
 })
 
+describe('buildReceiptLines com hideValues (Funcionário)', () => {
+  it('a coluna do meio mostra só a quantidade, sem preço', () => {
+    const lines = buildReceiptLines(
+      [
+        { id: 'a', serviceName: 'Limpeza', price: 50, quantity: 1 },
+        { id: 'b', serviceName: 'Revisão', price: 80, quantity: 3, packageUsage: { quantity: 1 } },
+        { id: 'c', serviceName: 'Troca', price: 30, quantity: 2, packageUsage: { quantity: 2 } },
+      ],
+      [{ id: 'p', name: 'Pneu', quantity: 2, unitPrice: '650' }],
+      { hideValues: true }
+    )
+    expect(lines.map((l) => l.detail)).toEqual(['1x', '2x + 1 PACOTE', '2x PACOTE', '2x'])
+    expect(lines.some((l) => /\d,\d{2}/.test(l.detail))).toBe(false)
+  })
+})
+
 describe('formatNumberBR', () => {
   it('usa separadores brasileiros e duas casas', () => {
     expect(formatNumberBR(1234.5)).toBe('1.234,50')

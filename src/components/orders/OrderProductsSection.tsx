@@ -20,10 +20,12 @@ interface Props {
   storeId: string
   watch: UseFormWatch<ServiceOrderFormData>
   setValue: UseFormSetValue<ServiceOrderFormData>
+  /** false para o Funcionário: esconde preços (o preço do catálogo / já gravado segue no envio) */
+  showValues?: boolean
 }
 
 /** Produtos da OS: do catálogo da loja ou avulsos. O total é calculado pelo OrderForm. */
-export default function OrderProductsSection({ control, register, errors, storeId, watch, setValue }: Props) {
+export default function OrderProductsSection({ control, register, errors, storeId, watch, setValue, showValues = true }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'products' })
   const { data: catalogData, isLoading: catalogLoading } = useProducts({ storeId: storeId || undefined, active: true, limit: 100 })
   const catalog = storeId ? catalogData?.data ?? [] : []
@@ -69,7 +71,9 @@ export default function OrderProductsSection({ control, register, errors, storeI
                       { value: 'none', label: 'Avulso (digitar manualmente)', pinned: true },
                       ...catalog.map((p) => ({
                         value: p.id,
-                        label: `${p.name} - ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(p.price))}`,
+                        label: showValues
+                          ? `${p.name} - ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(p.price))}`
+                          : p.name,
                       })),
                     ]}
                     onChange={(id) => {
@@ -86,7 +90,7 @@ export default function OrderProductsSection({ control, register, errors, storeI
                   />
                 </div>
               )}
-              <div className="col-span-12 sm:col-span-6">
+              <div className={showValues ? 'col-span-12 sm:col-span-6' : 'col-span-12 sm:col-span-9'}>
                 <Input
                   label="Produto"
                   placeholder="Ex.: Corrente de bicicleta"
@@ -94,7 +98,7 @@ export default function OrderProductsSection({ control, register, errors, storeI
                   {...register(`products.${index}.name` as const)}
                 />
               </div>
-              <div className="col-span-4 sm:col-span-2">
+              <div className={showValues ? 'col-span-4 sm:col-span-2' : 'col-span-10 sm:col-span-2'}>
                 <Input
                   label="Qtd"
                   type="number"
@@ -103,16 +107,18 @@ export default function OrderProductsSection({ control, register, errors, storeI
                   {...register(`products.${index}.quantity` as const, { valueAsNumber: true })}
                 />
               </div>
-              <div className="col-span-6 sm:col-span-3">
-                <Input
-                  label="Preço unit. (R$)"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  error={errors.products?.[index]?.unitPrice?.message}
-                  {...register(`products.${index}.unitPrice` as const, { valueAsNumber: true })}
-                />
-              </div>
+              {showValues && (
+                <div className="col-span-6 sm:col-span-3">
+                  <Input
+                    label="Preço unit. (R$)"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    error={errors.products?.[index]?.unitPrice?.message}
+                    {...register(`products.${index}.unitPrice` as const, { valueAsNumber: true })}
+                  />
+                </div>
+              )}
               {!watched?.[index]?.productId && (
                 <div className="col-span-12">
                   <Checkbox

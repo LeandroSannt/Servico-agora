@@ -33,14 +33,21 @@ export function formatNumberBR(value: number): string {
   return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-function unitDetail(quantity: number, unit: number): string {
-  return quantity > 1 ? `${quantity}x ${formatNumberBR(unit)}` : formatNumberBR(unit)
+export interface ReceiptOptions {
+  /** Funcionário: a coluna do meio mostra só a quantidade ("2x"), sem preço. */
+  hideValues?: boolean
 }
 
 export function buildReceiptLines(
   services: ReceiptServiceInput[],
-  products: ReceiptProductInput[] = []
+  products: ReceiptProductInput[] = [],
+  { hideValues = false }: ReceiptOptions = {}
 ): ReceiptLine[] {
+  const unitDetail = (quantity: number, unit: number): string => {
+    if (hideValues) return `${quantity}x`
+    return quantity > 1 ? `${quantity}x ${formatNumberBR(unit)}` : formatNumberBR(unit)
+  }
+
   const serviceLines = services.map((s): ReceiptLine => {
     const price = Number(s.price)
     const covered = Math.min(s.quantity, Math.max(0, s.packageUsage?.quantity ?? 0))

@@ -6,6 +6,7 @@ import { Button, Input, Textarea, Select } from '@/components/ui'
 import { serviceSchema, type ServiceFormData } from '@/lib/validations'
 import { useCreateService, useUpdateService, useStores } from '@/hooks/api'
 import { useEffect } from 'react'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 
 interface ServiceFormProps {
   service?: {
@@ -22,6 +23,8 @@ interface ServiceFormProps {
 
 export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFormProps) {
   const createMutation = useCreateService()
+  // Funcionário não vê o preço: o campo some e o valor atual (ou 0, ao cadastrar) segue no envio
+  const showValues = useCanSeeValues()
   const updateMutation = useUpdateService()
 
   const isLoading = createMutation.isPending || updateMutation.isPending
@@ -105,13 +108,15 @@ export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFor
         {...register('description')}
       />
 
-      <Input
-        label="Preço (R$)"
-        placeholder="R$ 0,00"
-        mask="currency"
-        error={errors.price?.message}
-        {...register('price')}
-      />
+      {showValues && (
+        <Input
+          label="Preço (R$)"
+          placeholder="R$ 0,00"
+          mask="currency"
+          error={errors.price?.message}
+          {...register('price')}
+        />
+      )}
 
       {service && (
         <div className="flex items-center gap-2">

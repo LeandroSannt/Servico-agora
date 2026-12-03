@@ -6,9 +6,11 @@ import { CHART_COLORS, axisTick, tooltipContentStyle, formatBRL } from './chart-
 
 interface Props {
   data: DashboardCharts['topServices']
+  /** Funcionário: tooltip só com a quantidade */
+  hideValues?: boolean
 }
 
-export function TopServicesChart({ data }: Props) {
+export function TopServicesChart({ data, hideValues = false }: Props) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} layout="vertical" margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
@@ -26,7 +28,7 @@ export function TopServicesChart({ data }: Props) {
           contentStyle={tooltipContentStyle}
           formatter={(value, _name, item) => {
             const row = item.payload as DashboardCharts['topServices'][number]
-            return [`${value} un. · ${formatBRL(row.total)}`, 'Vendidos']
+            return [hideValues ? `${value} un.` : `${value} un. · ${formatBRL(row.total)}`, 'Vendidos']
           }}
         />
         <Bar dataKey="quantity" fill={CHART_COLORS.series} radius={[0, 4, 4, 0]} maxBarSize={24} />

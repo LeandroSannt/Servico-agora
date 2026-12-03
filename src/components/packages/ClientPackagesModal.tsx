@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Modal, Badge, Button } from '@/components/ui'
 import { useClientPackages, useCancelClientPackage, type ClientPackage } from '@/hooks/api'
 import { formatCurrency, ORDER_STATUS_LABELS } from '@/lib/utils'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 
 interface HistoryClient {
   id: string
@@ -31,6 +32,7 @@ export default function ClientPackagesModal({ client, canCancel, onClose }: Prop
 function ClientPackagesContent({ client, canCancel, onClose }: { client: HistoryClient; canCancel: boolean; onClose: () => void }) {
   const { data, isLoading, isError, refetch } = useClientPackages(client.id)
   const cancel = useCancelClientPackage(client.id)
+  const showValues = useCanSeeValues()
   const [expanded, setExpanded] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<ClientPackage | null>(null)
   const [error, setError] = useState<{ id: string; message: string } | null>(null)
@@ -105,7 +107,7 @@ function ClientPackagesContent({ client, canCancel, onClose }: { client: History
               <div className="min-w-0">
                 <p className={`font-medium text-gray-900 ${cancelled ? 'line-through' : ''}`}>{p.name}</p>
                 <p className="text-xs text-gray-500">
-                  {formatDate(p.soldAt)} · {formatCurrency(p.price)} · vendido por {p.soldBy?.name ?? '—'}
+                  {formatDate(p.soldAt)}{showValues && ` · ${formatCurrency(p.price)}`} · vendido por {p.soldBy?.name ?? '—'}
                 </p>
                 {p.notes && <p className="text-xs text-gray-500 mt-0.5">{p.notes}</p>}
               </div>

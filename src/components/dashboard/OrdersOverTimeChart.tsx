@@ -10,10 +10,12 @@ interface Props {
   data: DashboardCharts['ordersOverTime']
   granularity: ChartGranularity
   measure: TimeMeasure
+  /** Funcionário: o tooltip de quantidade não mostra o faturamento */
+  hideValues?: boolean
 }
 
-export function OrdersOverTimeChart({ data, granularity, measure }: Props) {
-  const isRevenue = measure === 'revenue'
+export function OrdersOverTimeChart({ data, granularity, measure, hideValues = false }: Props) {
+  const isRevenue = measure === 'revenue' && !hideValues
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -42,10 +44,10 @@ export function OrdersOverTimeChart({ data, granularity, measure }: Props) {
             const row = item.payload as DashboardCharts['ordersOverTime'][number]
             return isRevenue
               ? [formatBRL(Number(value)), 'Faturamento']
-              : [`${value} OS · ${formatBRL(row.revenue)}`, 'Quantidade']
+              : [hideValues ? `${value} OS` : `${value} OS · ${formatBRL(row.revenue)}`, 'Quantidade']
           }}
         />
-        <Bar dataKey={measure} fill={CHART_COLORS.series} radius={[4, 4, 0, 0]} maxBarSize={24} />
+        <Bar dataKey={isRevenue ? 'revenue' : 'count'} fill={CHART_COLORS.series} radius={[4, 4, 0, 0]} maxBarSize={24} />
       </BarChart>
     </ResponsiveContainer>
   )

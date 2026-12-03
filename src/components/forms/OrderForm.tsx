@@ -3,6 +3,7 @@
 import { useForm, useFieldArray, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useSession } from 'next-auth/react'
+import { canSeeValues } from '@/lib/values-visibility'
 import { Button, Input, Textarea, Select, SearchSelect, Checkbox, Modal } from '@/components/ui'
 import { serviceOrderSchema, type ServiceOrderFormData, clientSchema, type ClientFormData } from '@/lib/validations'
 import {
@@ -60,6 +61,8 @@ interface OrderFormProps {
 export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps) {
   const { data: session } = useSession()
   const userStore = session?.user?.store
+  // Funcionário não vê preços: os campos somem, mas o preço do catálogo / já gravado segue no envio
+  const showValues = canSeeValues(session?.user?.role)
 
   const createMutation = useCreateOrder()
   const updateMutation = useUpdateOrder()
@@ -599,7 +602,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                       options={[
                         ...services.map((s) => ({
                           value: s.id,
-                          label: `${s.name} - ${formatCurrency(s.price)}`,
+                          label: showValues ? `${s.name} - ${formatCurrency(s.price)}` : s.name,
                         })),
                         { value: 'new', label: '+ Cadastrar novo serviço', pinned: true },
                       ]}
@@ -651,14 +654,16 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                         },
                       })}
                     />
-                    <Input
-                      label="Preço (R$)"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      error={errors.services?.[index]?.price?.message}
-                      {...register(`services.${index}.price` as const, { valueAsNumber: true })}
-                    />
+                    {showValues && (
+                      <Input
+                        label="Preço (R$)"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        error={errors.services?.[index]?.price?.message}
+                        {...register(`services.${index}.price` as const, { valueAsNumber: true })}
+                      />
+                    )}
                   </div>
                   <Textarea
                     label="Descrição"
@@ -723,9 +728,13 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                       <p className="mt-1">{watchedServices[index].description}</p>
                     )}
                     <div className="flex justify-between items-center mt-2">
-                      <p className="text-green-600 font-semibold">
-                        {formatCurrency(price)} x {charged} = {formatCurrency(price * charged)}
-                      </p>
+                      {showValues ? (
+                        <p className="text-green-600 font-semibold">
+                          {formatCurrency(price)} x {charged} = {formatCurrency(price * charged)}
+                        </p>
+                      ) : (
+                        <p className="text-gray-600">Quantidade</p>
+                      )}
                       <Input
                         type="number"
                         min="1"
@@ -766,7 +775,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                         requested > 0 &&
                         use < qty && (
                           <p className="text-blue-700 pl-6">
-                            {use} pelo pacote · {qty - use} cobrado a {formatCurrency(price)}
+                            {use} pelo pacote · {qty - use} cobrado{showValues && ` a ${formatCurrency(price)}`}
                           </p>
                         )
                       )}
@@ -799,9 +808,18 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         )}
       </div>
 
-      <OrderProductsSection control={control} register={register} errors={errors} storeId={storeId} watch={watch} setValue={setValue} />
+      <OrderProductsSection
+        control={control}
+        register={register}
+        errors={errors}
+        storeId={storeId}
+        watch={watch}
+        setValue={setValue}
+        showValues={showValues}
+      />
 
-      {/* Total */}
+      {/* Total (oculto para o Funcionário) */}
+      {showValues && (
       <div className="border-t pt-4 space-y-1">
         {(watchedProducts?.length ?? 0) > 0 && (
           <>
@@ -823,6 +841,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           <span className="text-green-600">{formatCurrency(isVipOrder ? 0 : servicesTotal() + productsTotal())}</span>
         </div>
       </div>
+      )}
 
       {/* Actions */}
       <div className="flex flex-col sm:flex-row justify-end gap-2 sm:gap-3 border-t pt-4">
