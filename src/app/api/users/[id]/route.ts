@@ -88,6 +88,26 @@ export async function PUT(
           { status: 403 }
         )
       }
+      if (validatedData.companyId && validatedData.companyId !== authUser!.companyId) {
+        return NextResponse.json(
+          { error: 'Você só pode manter usuários na sua própria empresa' },
+          { status: 403 }
+        )
+      }
+    }
+
+    // A loja precisa pertencer à empresa (a nova, se mudou, ou a atual)
+    if (validatedData.storeId) {
+      const store = await prisma.store.findUnique({
+        where: { id: validatedData.storeId },
+      })
+      const targetCompanyId = validatedData.companyId ?? existingUser.companyId
+      if (!store || store.companyId !== targetCompanyId) {
+        return NextResponse.json(
+          { error: 'A loja não pertence à empresa selecionada' },
+          { status: 400 }
+        )
+      }
     }
 
     // Verificar email duplicado

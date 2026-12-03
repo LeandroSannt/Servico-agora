@@ -150,6 +150,12 @@ export async function POST(request: NextRequest) {
           { status: 404 }
         )
       }
+      if (store.companyId !== validatedData.companyId) {
+        return NextResponse.json(
+          { error: 'A loja não pertence à empresa selecionada' },
+          { status: 400 }
+        )
+      }
     }
 
     // Hash da senha

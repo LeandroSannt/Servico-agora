@@ -6,9 +6,10 @@ import { InvalidLogoError } from '@/lib/company-logo'
 import { logoUpdateData, toPublicCompany } from '@/lib/company-logo-data'
 
 // GET /api/companies - Listar empresas
+// SUPER_ADMIN vê todas; COMPANY_ADMIN vê só a própria (para os selects de empresa dos formulários)
 export async function GET(request: NextRequest) {
   try {
-    const { error } = await requireRoles(['SUPER_ADMIN'])
+    const { user, error } = await requireRoles(['SUPER_ADMIN', 'COMPANY_ADMIN'])
     if (error) return error
 
     const { searchParams } = new URL(request.url)
@@ -17,6 +18,16 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '10')
 
     const where: Record<string, unknown> = {}
+
+    if (user!.role !== 'SUPER_ADMIN') {
+      if (!user!.companyId) {
+        return NextResponse.json({
+          data: [],
+          pagination: { page, limit, total: 0, totalPages: 0 },
+        })
+      }
+      where.id = user!.companyId
+    }
 
     if (search) {
       where.OR = [

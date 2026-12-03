@@ -6,6 +6,7 @@ import { Button, Input, Select } from '@/components/ui'
 import { userSchema, userUpdateSchema, type UserFormData, type UserUpdateFormData } from '@/lib/validations'
 import { useCreateUser, useUpdateUser, useStores } from '@/hooks/api'
 import { useEffect } from 'react'
+import { useSession } from 'next-auth/react'
 
 const ROLES = [
   { value: 'SUPER_ADMIN', label: 'Super Admin' },
@@ -30,6 +31,11 @@ interface UserFormProps {
 }
 
 export default function UserForm({ user, companies, onSuccess, onCancel }: UserFormProps) {
+  const { data: session } = useSession()
+  const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN'
+  // Só o Super Admin pode criar/promover outro Super Admin (a API também barra)
+  const roleOptions = isSuperAdmin ? ROLES : ROLES.filter((r) => r.value !== 'SUPER_ADMIN')
+
   const createMutation = useCreateUser()
   const updateMutation = useUpdateUser()
 
@@ -66,6 +72,13 @@ export default function UserForm({ user, companies, onSuccess, onCancel }: UserF
     limit: 100,
   })
   const stores = storesData?.data || []
+
+  // Com uma única empresa disponível (ex.: Admin da Empresa), já deixa selecionada
+  useEffect(() => {
+    if (!user && !selectedCompanyId && companies.length === 1) {
+      setValue('companyId', companies[0].id)
+    }
+  }, [companies, selectedCompanyId, setValue, user])
 
   // Limpar loja selecionada quando mudar a empresa
   useEffect(() => {
@@ -149,7 +162,7 @@ export default function UserForm({ user, companies, onSuccess, onCancel }: UserF
 
       <Select
         label="Função"
-        options={ROLES}
+        options={roleOptions}
         error={errors.role?.message}
         {...register('role')}
       />
