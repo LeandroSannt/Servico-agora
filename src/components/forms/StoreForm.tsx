@@ -38,6 +38,8 @@ export default function StoreForm({ store, companies, onSuccess, onCancel }: Sto
     handleSubmit,
     formState: { errors },
     setError,
+    setValue,
+    watch,
   } = useForm<StoreFormData>({
     resolver: zodResolver(storeSchema),
     defaultValues: {
@@ -51,6 +53,14 @@ export default function StoreForm({ store, companies, onSuccess, onCancel }: Sto
       companyId: store?.company?.id || '',
     },
   })
+
+  // Com uma única empresa disponível (ex.: Admin da Empresa), já deixa selecionada
+  const selectedCompanyId = watch('companyId')
+  useEffect(() => {
+    if (!store && !selectedCompanyId && companies.length === 1) {
+      setValue('companyId', companies[0].id)
+    }
+  }, [companies, selectedCompanyId, setValue, store])
 
   // Handle mutation errors
   useEffect(() => {
