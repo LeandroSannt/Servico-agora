@@ -25,6 +25,21 @@ describe('buildReceiptLines', () => {
     expect(line).toMatchObject({ detail: '2x 40,00 + 1 PACOTE', amount: 80 })
   })
 
+  it('serviço traz os equipamentos em que foi feito', () => {
+    const [withEq, without] = buildReceiptLines([
+      {
+        id: 'a',
+        serviceName: 'Revisão',
+        price: 250,
+        quantity: 2,
+        equipments: [{ equipment: { id: 'e1', name: 'BMC' } }, { equipment: { id: 'e2', name: 'Canyon' } }],
+      },
+      { id: 'b', serviceName: 'Selante', price: 50, quantity: 1 },
+    ])
+    expect(withEq.equipments).toEqual(['BMC', 'Canyon'])
+    expect(without.equipments).toEqual([])
+  })
+
   it('produtos entram depois dos serviços', () => {
     const lines = buildReceiptLines(
       [{ id: 'a', serviceName: 'Limpeza', price: 50, quantity: 1 }],

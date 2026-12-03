@@ -6,6 +6,8 @@ export interface ReceiptServiceInput {
   price: number | string
   quantity: number
   packageUsage?: { quantity: number } | null
+  /** Equipamentos em que o serviço foi feito. */
+  equipments?: { equipment: { id: string; name: string } }[] | null
 }
 
 export interface ReceiptProductInput {
@@ -22,6 +24,8 @@ export interface ReceiptLine {
   detail: string
   /** Valor cobrado na linha (o que o pacote cobre não entra). */
   amount: number
+  /** Nomes dos equipamentos do serviço (vazio em produtos e serviços sem equipamento). */
+  equipments: string[]
 }
 
 /** 1234.5 -> "1.234,50" (sem o "R$", como na coluna do meio da planilha). */
@@ -45,12 +49,13 @@ export function buildReceiptLines(
     if (covered === 0) detail = unitDetail(s.quantity, price)
     else if (charged === 0) detail = covered > 1 ? `${covered}x PACOTE` : 'PACOTE'
     else detail = `${unitDetail(charged, price)} + ${covered} PACOTE`
-    return { key: `s-${s.id}`, name: s.serviceName, detail, amount: price * charged }
+    const equipments = (s.equipments ?? []).map((e) => e.equipment.name)
+    return { key: `s-${s.id}`, name: s.serviceName, detail, amount: price * charged, equipments }
   })
 
   const productLines = products.map((p): ReceiptLine => {
     const unit = Number(p.unitPrice)
-    return { key: `p-${p.id}`, name: p.name, detail: unitDetail(p.quantity, unit), amount: unit * p.quantity }
+    return { key: `p-${p.id}`, name: p.name, detail: unitDetail(p.quantity, unit), amount: unit * p.quantity, equipments: [] }
   })
 
   return [...serviceLines, ...productLines]
