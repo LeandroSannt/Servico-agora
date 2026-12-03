@@ -18,7 +18,7 @@ interface OrderReceiptProps {
     createdAt: string
     client: { name: string; phone: string }
     store?: { name: string } | null
-    services: (ReceiptServiceInput & { equipments?: { equipment: { id: string; name: string } }[] })[]
+    services: ReceiptServiceInput[]
     products?: ReceiptProductInput[]
   }
 }
@@ -95,9 +95,14 @@ export default function OrderReceipt({ order, hideClientPhone = false }: OrderRe
       ) : (
         lines.map((line) => (
           <div key={line.key} className="grid grid-cols-[1fr_6.5rem] divide-x divide-gray-200 border-b border-gray-200">
-            <div className="flex min-w-0 items-baseline justify-between gap-2 px-2 py-1.5">
-              <span className="min-w-0 break-words uppercase text-gray-900">{line.name}</span>
-              <span className="shrink-0 text-xs text-gray-600">{line.detail}</span>
+            <div className="min-w-0 px-2 py-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 break-words uppercase text-gray-900">{line.name}</span>
+                <span className="shrink-0 text-xs text-gray-600">{line.detail}</span>
+              </div>
+              {line.equipments.length > 0 && (
+                <p className="break-words text-[11px] text-gray-500">Equipamento: {line.equipments.join(', ')}</p>
+              )}
             </div>
             <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">{brl(line.amount)}</p>
           </div>
