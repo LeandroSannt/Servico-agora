@@ -8,6 +8,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import PackageForm from '@/components/forms/PackageForm'
 import { usePackages, useDeletePackage, useStores, type ServicePackage } from '@/hooks/api'
 import { formatCurrency } from '@/lib/utils'
+import { canSeeValues } from '@/lib/values-visibility'
 
 export default function PackagesPage() {
   const [search, setSearch] = useState('')
@@ -20,6 +21,8 @@ export default function PackagesPage() {
   const userStore = session?.user?.store
   const canPickStore = ['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(session?.user?.role || '')
   const canManage = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'MANAGER'].includes(session?.user?.role || '')
+  // Funcionário não vê preço, preço/un nem economia
+  const showValues = canSeeValues(session?.user?.role)
   const [storeFilter, setStoreFilter] = useState('')
 
   const { data: storesData } = useStores({ limit: 100 })
@@ -81,9 +84,9 @@ export default function PackagesPage() {
             <ServiceCell pkg={pkg} />
           </p>
           <p className="text-sm text-gray-600 mt-0.5">
-            {pkg.quantity} un · {formatCurrency(pkg.price)}
+            {pkg.quantity} un{showValues && ` · ${formatCurrency(pkg.price)}`}
           </p>
-          {pkg.savingsPercent > 0 && (
+          {showValues && pkg.savingsPercent > 0 && (
             <p className="text-sm text-green-600 font-medium mt-0.5">Economia de {pkg.savingsPercent}%</p>
           )}
         </div>
@@ -215,9 +218,13 @@ export default function PackagesPage() {
                   <TableHead>Nome</TableHead>
                   <TableHead>Serviço</TableHead>
                   <TableHead>Qtd</TableHead>
-                  <TableHead>Preço</TableHead>
-                  <TableHead>Preço/un</TableHead>
-                  <TableHead>Economia</TableHead>
+                  {showValues && (
+                    <>
+                      <TableHead>Preço</TableHead>
+                      <TableHead>Preço/un</TableHead>
+                      <TableHead>Economia</TableHead>
+                    </>
+                  )}
                   <TableHead>Vendas</TableHead>
                   <TableHead>Status</TableHead>
                   {canManage && <TableHead className="text-right">Ações</TableHead>}
@@ -231,17 +238,21 @@ export default function PackagesPage() {
                       <ServiceCell pkg={pkg} />
                     </TableCell>
                     <TableCell>{pkg.quantity}</TableCell>
-                    <TableCell className="font-semibold text-green-600">
-                      {formatCurrency(pkg.price)}
-                    </TableCell>
-                    <TableCell>{formatCurrency(pkg.unitPrice)}</TableCell>
-                    <TableCell>
-                      {pkg.savingsPercent > 0 ? (
-                        <span className="text-green-600 font-medium">{pkg.savingsPercent}%</span>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
+                    {showValues && (
+                      <>
+                        <TableCell className="font-semibold text-green-600">
+                          {formatCurrency(pkg.price)}
+                        </TableCell>
+                        <TableCell>{formatCurrency(pkg.unitPrice)}</TableCell>
+                        <TableCell>
+                          {pkg.savingsPercent > 0 ? (
+                            <span className="text-green-600 font-medium">{pkg.savingsPercent}%</span>
+                          ) : (
+                            '—'
+                          )}
+                        </TableCell>
+                      </>
+                    )}
                     <TableCell>{pkg._count.sales}</TableCell>
                     <TableCell>
                       <Badge variant={pkg.isActive ? 'success' : 'default'}>

@@ -6,6 +6,7 @@ import { Button, Input, Textarea, Select } from '@/components/ui'
 import { productSchema, type ProductFormData } from '@/lib/validations'
 import { useCreateProduct, useUpdateProduct, useStores } from '@/hooks/api'
 import { useEffect } from 'react'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 
 interface ProductFormProps {
   product?: {
@@ -22,6 +23,8 @@ interface ProductFormProps {
 
 export default function ProductForm({ product, onSuccess, onCancel }: ProductFormProps) {
   const createMutation = useCreateProduct()
+  // Funcionário não vê o preço: o campo some e o valor atual (ou 0, ao cadastrar) segue no envio
+  const showValues = useCanSeeValues()
   const updateMutation = useUpdateProduct()
 
   const isLoading = createMutation.isPending || updateMutation.isPending
@@ -105,13 +108,15 @@ export default function ProductForm({ product, onSuccess, onCancel }: ProductFor
         {...register('description')}
       />
 
-      <Input
-        label="Preço (R$)"
-        placeholder="R$ 0,00"
-        mask="currency"
-        error={errors.price?.message}
-        {...register('price')}
-      />
+      {showValues && (
+        <Input
+          label="Preço (R$)"
+          placeholder="R$ 0,00"
+          mask="currency"
+          error={errors.price?.message}
+          {...register('price')}
+        />
+      )}
 
       {product && (
         <div className="flex items-center gap-2">

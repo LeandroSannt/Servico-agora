@@ -6,6 +6,7 @@ import { ClipboardList, Users, Clock, CheckCircle, Play, Plus, DollarSign, Calen
 import { Button, Badge, Select } from '@/components/ui'
 import { useDashboardStats, useDashboardCharts, useOrders } from '@/hooks/api'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import {
   ChartCard,
   OrdersByStatusChart,
@@ -68,6 +69,9 @@ export default function Dashboard() {
   const [periodFilter, setPeriodFilter] = useState('')
   const [scope, setScope] = useState<ScopeValue>({ companyId: '', storeId: '' })
   const [timeMeasure, setTimeMeasure] = useState<TimeMeasure>('count')
+  const showValues = useCanSeeValues()
+  // Funcionário fica sempre em quantidade (o seletor de faturamento some)
+  const measure: TimeMeasure = showValues ? timeMeasure : 'count'
 
   const dateFilters = useMemo(() => getDateRange(periodFilter), [periodFilter])
 
@@ -248,7 +252,8 @@ export default function Dashboard() {
         })}
       </div>
 
-      {/* Revenue Cards */}
+      {/* Revenue Cards (ocultos para o Funcionário) */}
+      {showValues && (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
         {/* Receita Confirmada (Pago) */}
         <div className="bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-lg shadow-sm p-4 sm:p-6 text-white">
@@ -288,6 +293,7 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Gráficos */}
       <div>
@@ -299,12 +305,13 @@ export default function Dashboard() {
 
           <ChartCard
             title="OS ao longo do tempo"
-            subtitle={timeMeasure === 'count' ? 'Quantidade de OS criadas' : 'Faturamento (finalizadas + pagas)'}
+            subtitle={measure === 'count' ? 'Quantidade de OS criadas' : 'Faturamento (finalizadas + pagas)'}
             isLoading={chartsLoading}
             isError={chartsError}
-            isEmpty={timeMeasure === 'count' ? noOrdersOverTime : noRevenueOverTime}
-            emptyMessage={timeMeasure === 'count' ? 'Sem dados no período' : 'Sem faturamento no período'}
+            isEmpty={measure === 'count' ? noOrdersOverTime : noRevenueOverTime}
+            emptyMessage={measure === 'count' ? 'Sem dados no período' : 'Sem faturamento no período'}
             action={
+              showValues && (
               <div className="flex rounded-lg border border-gray-200 p-0.5 text-xs">
                 {(
                   [
@@ -324,10 +331,16 @@ export default function Dashboard() {
                   </button>
                 ))}
               </div>
+              )
             }
           >
             {charts && (
-              <OrdersOverTimeChart data={charts.ordersOverTime} granularity={charts.granularity} measure={timeMeasure} />
+              <OrdersOverTimeChart
+                data={charts.ordersOverTime}
+                granularity={charts.granularity}
+                measure={measure}
+                hideValues={!showValues}
+              />
             )}
           </ChartCard>
 
@@ -338,7 +351,7 @@ export default function Dashboard() {
             isError={chartsError}
             isEmpty={!charts || charts.topServices.length === 0}
           >
-            {charts && <TopServicesChart data={charts.topServices} />}
+            {charts && <TopServicesChart data={charts.topServices} hideValues={!showValues} />}
           </ChartCard>
 
           <ChartCard
@@ -348,7 +361,7 @@ export default function Dashboard() {
             isError={chartsError}
             isEmpty={!charts || charts.topClients.length === 0}
           >
-            {charts && <TopClientsChart data={charts.topClients} />}
+            {charts && <TopClientsChart data={charts.topClients} hideValues={!showValues} />}
           </ChartCard>
 
           <ChartCard
@@ -407,9 +420,11 @@ export default function Dashboard() {
                       <span className="hidden xs:inline sm:inline">{statusConfig.label}</span>
                       <span className="xs:hidden sm:hidden">{statusConfig.label.slice(0, 3)}</span>
                     </Badge>
-                    <span className="font-semibold text-green-600 text-sm sm:text-base whitespace-nowrap">
-                      {formatCurrency(order.totalAmount)}
-                    </span>
+                    {showValues && (
+                      <span className="font-semibold text-green-600 text-sm sm:text-base whitespace-nowrap">
+                        {formatCurrency(order.totalAmount)}
+                      </span>
+                    )}
                   </div>
                 </Link>
               )

@@ -9,6 +9,8 @@ import { orderEquipmentNames } from '@/lib/equipments/order-equipments'
 interface OrderReceiptProps {
   /** Página pública: esconde o telefone do cliente (o link pode ser repassado). */
   hideClientPhone?: boolean
+  /** Funcionário: sem coluna de valor, desconto VIP e valor final. */
+  hideValues?: boolean
   order: {
     orderNumber: string
     description: string | null
@@ -40,8 +42,9 @@ const shortDate = (date: string) =>
 
 const BAR = 'bg-blue-600 text-white font-bold uppercase tracking-wide'
 
-export default function OrderReceipt({ order, hideClientPhone = false }: OrderReceiptProps) {
-  const lines = buildReceiptLines(order.services, order.products ?? [])
+export default function OrderReceipt({ order, hideClientPhone = false, hideValues = false }: OrderReceiptProps) {
+  const lines = buildReceiptLines(order.services, order.products ?? [], { hideValues })
+  const itemCols = hideValues ? 'grid-cols-1' : 'grid-cols-[1fr_6.5rem]'
   const subtotal = receiptSubtotal(lines)
   const total = Number(order.totalAmount)
   const equipments = orderEquipmentNames(order.services)
@@ -86,15 +89,15 @@ export default function OrderReceipt({ order, hideClientPhone = false }: OrderRe
       )}
 
       {/* Itens */}
-      <div className={`${BAR} grid grid-cols-[1fr_6.5rem] text-xs`}>
+      <div className={`${BAR} grid ${itemCols} text-xs`}>
         <p className="px-2 py-1.5 text-center">Detalhamento do serviço</p>
-        <p className="px-2 py-1.5 text-center">Valor</p>
+        {!hideValues && <p className="px-2 py-1.5 text-center">Valor</p>}
       </div>
       {lines.length === 0 ? (
         <p className="border-b border-gray-200 px-2 py-3 text-center text-gray-500">Nenhum item na OS</p>
       ) : (
         lines.map((line) => (
-          <div key={line.key} className="grid grid-cols-[1fr_6.5rem] divide-x divide-gray-200 border-b border-gray-200">
+          <div key={line.key} className={`grid ${itemCols} divide-x divide-gray-200 border-b border-gray-200`}>
             <div className="min-w-0 px-2 py-1.5">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="min-w-0 break-words uppercase text-gray-900">{line.name}</span>
@@ -104,12 +107,12 @@ export default function OrderReceipt({ order, hideClientPhone = false }: OrderRe
                 <p className="break-words text-[11px] text-gray-500">Equipamento: {line.equipments.join(', ')}</p>
               )}
             </div>
-            <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">{brl(line.amount)}</p>
+            {!hideValues && <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">{brl(line.amount)}</p>}
           </div>
         ))
       )}
 
-      {order.isVipOrder && subtotal > 0 && (
+      {!hideValues && order.isVipOrder && subtotal > 0 && (
         <div className="grid grid-cols-[1fr_6.5rem] divide-x divide-gray-200 border-b border-gray-200">
           <p className="px-2 py-1.5 text-right font-medium text-gray-700">DESCONTO VIP =</p>
           <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">-{brl(subtotal)}</p>
@@ -117,10 +120,12 @@ export default function OrderReceipt({ order, hideClientPhone = false }: OrderRe
       )}
 
       {/* Total */}
-      <div className="grid grid-cols-[1fr_6.5rem]">
-        <p className={`${BAR} px-2 py-2 text-center text-sm`}>Valor final</p>
-        <p className="whitespace-nowrap px-2 py-2 text-right text-sm font-bold text-green-600">{brl(total)}</p>
-      </div>
+      {!hideValues && (
+        <div className="grid grid-cols-[1fr_6.5rem]">
+          <p className={`${BAR} px-2 py-2 text-center text-sm`}>Valor final</p>
+          <p className="whitespace-nowrap px-2 py-2 text-right text-sm font-bold text-green-600">{brl(total)}</p>
+        </div>
+      )}
     </div>
   )
 }

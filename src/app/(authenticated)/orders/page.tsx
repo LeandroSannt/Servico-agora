@@ -10,6 +10,7 @@ import OrderPhotos from '@/components/orders/OrderPhotos'
 import OrderReceipt from '@/components/orders/OrderReceipt'
 import OrderShareLink from '@/components/orders/OrderShareLink'
 import { useOrders, useDeleteOrder, useUpdateOrderStatus } from '@/hooks/api'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
 
@@ -123,6 +124,7 @@ export default function OrdersPage() {
     JSON.stringify([search, statusFilter, scope, periodFilter, customStartDate, customEndDate])
   )
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const showValues = useCanSeeValues()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [viewOrder, setViewOrder] = useState<Order | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
@@ -444,7 +446,7 @@ export default function OrdersPage() {
         {viewOrder && (
           <div className="space-y-4 sm:space-y-6">
             {/* Comprovante no estilo da planilha: cabe numa tela de celular para print ao cliente */}
-            <OrderReceipt order={viewOrder} />
+            <OrderReceipt order={viewOrder} hideValues={!showValues} />
 
             {/* Link público: o cliente acompanha andamento, valores e fotos sem login */}
             <OrderShareLink

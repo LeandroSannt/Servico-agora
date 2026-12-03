@@ -7,6 +7,7 @@ import { usePageState, useClampPage } from '@/hooks/use-pagination'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui'
 import ProductForm from '@/components/forms/ProductForm'
 import { useProducts, useDeleteProduct, useUpdateProduct } from '@/hooks/api'
+import { useCanSeeValues } from '@/hooks/use-can-see-values'
 
 interface Product {
   id: string
@@ -24,6 +25,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = usePageState(search)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const showValues = useCanSeeValues()
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
@@ -141,7 +143,7 @@ export default function ProductsPage() {
           </Badge>
           <span className="text-xs text-gray-500">{product.store.name}</span>
         </div>
-        <span className="font-semibold text-green-600">{formatCurrency(product.price)}</span>
+        {showValues && <span className="font-semibold text-green-600">{formatCurrency(product.price)}</span>}
       </div>
     </div>
   )
@@ -205,7 +207,7 @@ export default function ProductsPage() {
                 <TableRow>
                   <TableHead>Nome</TableHead>
                   <TableHead>Descrição</TableHead>
-                  <TableHead>Preço</TableHead>
+                  {showValues && <TableHead>Preço</TableHead>}
                   <TableHead>Loja</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
@@ -218,9 +220,11 @@ export default function ProductsPage() {
                     <TableCell className="text-gray-600 max-w-xs truncate">
                       {product.description || '-'}
                     </TableCell>
-                    <TableCell className="font-semibold text-green-600">
-                      {formatCurrency(product.price)}
-                    </TableCell>
+                    {showValues && (
+                      <TableCell className="font-semibold text-green-600">
+                        {formatCurrency(product.price)}
+                      </TableCell>
+                    )}
                     <TableCell>{product.store.name}</TableCell>
                     <TableCell>
                       <Badge variant={product.isActive ? 'success' : 'default'}>
