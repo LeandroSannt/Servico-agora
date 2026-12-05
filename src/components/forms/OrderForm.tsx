@@ -580,17 +580,16 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                 <span className="text-sm font-medium text-gray-500">
                   Serviço #{index + 1}
                 </span>
-                {(fields.length > 1 || (watchedProducts?.length ?? 0) > 0) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => remove(index)}
-                    className="text-red-600 hover:text-red-700 -mt-1 -mr-1"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => remove(index)}
+                  className="text-red-600 hover:text-red-700 -mt-1 -mr-1"
+                  title="Remover serviço"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
               </div>
 
               {/* Service Selection or New Service Form */}
@@ -603,10 +602,14 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                       searchPlaceholder="Pesquisar serviço…"
                       value=""
                       options={[
-                        ...services.map((s) => ({
-                          value: s.id,
-                          label: showValues ? `${s.name} - ${formatCurrency(s.price)}` : s.name,
-                        })),
+                        ...services.map((s) => {
+                          const pkgBalance = balanceByService.get(s.id) ?? 0
+                          const pkgTag = pkgBalance > 0 ? ` 📦 Pacote (${pkgBalance})` : ''
+                          return {
+                            value: s.id,
+                            label: showValues ? `${s.name} - ${formatCurrency(s.price)}${pkgTag}` : `${s.name}${pkgTag}`,
+                          }
+                        }),
                         { value: 'new', label: '+ Cadastrar novo serviço', pinned: true },
                       ]}
                       onChange={(v) => handleServiceSelect(index, v)}
