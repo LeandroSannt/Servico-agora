@@ -236,7 +236,8 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   const stores = storesData?.data || []
 
   // Fetch clients and services using React Query (filtrados pela loja do form)
-  const { data: clientsData, isSuccess: clientsLoaded } = useClients({ storeId: storeId, limit: 100 })
+  const [clientSearch, setClientSearch] = useState('')
+  const { data: clientsData, isSuccess: clientsLoaded, isFetching: clientsFetching } = useClients({ storeId: storeId, search: clientSearch, limit: 50 })
   const clients = clientsData?.data || []
 
   // OS VIP tem total zerado: na edição vale o snapshot da OS; na criação, o cliente selecionado
@@ -490,6 +491,8 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                       field.onChange(v)
                       resetPackageUse()
                     }}
+                    onSearch={setClientSearch}
+                    loading={clientsFetching}
                   />
                 )}
               />

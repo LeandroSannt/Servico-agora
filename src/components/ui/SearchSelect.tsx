@@ -22,6 +22,9 @@ interface SearchSelectProps {
   error?: string
   disabled?: boolean
   id?: string
+  /** Quando informado, a busca é feita pelo servidor (pai controla options). */
+  onSearch?: (query: string) => void
+  loading?: boolean
 }
 
 /** Remove acentos e caixa para comparar na busca. */
@@ -45,6 +48,8 @@ export default function SearchSelect({
   error,
   disabled,
   id,
+  onSearch,
+  loading,
 }: SearchSelectProps) {
   const autoId = useId()
   const fieldId = id ?? autoId
@@ -56,10 +61,11 @@ export default function SearchSelect({
 
   const selected = options.find((o) => o.value === value && o.value !== '')
   const visible = useMemo(() => {
+    if (onSearch) return options.filter((o) => o.value !== '')
     const q = normalizeSearch(query)
     if (!q) return options.filter((o) => o.value !== '')
     return options.filter((o) => o.value !== '' && (o.pinned || normalizeSearch(o.label).includes(q)))
-  }, [options, query])
+  }, [options, query, onSearch])
 
   useEffect(() => {
     if (!open) return
@@ -73,6 +79,12 @@ export default function SearchSelect({
   useEffect(() => {
     if (open) searchRef.current?.focus()
   }, [open])
+
+  useEffect(() => {
+    if (!onSearch) return
+    const t = setTimeout(() => onSearch(query), 300)
+    return () => clearTimeout(t)
+  }, [query, onSearch])
 
   const openList = () => {
     if (disabled) return
@@ -148,7 +160,9 @@ export default function SearchSelect({
               />
             </div>
             <ul role="listbox" className="max-h-60 overflow-auto py-1">
-              {visible.length === 0 ? (
+              {loading ? (
+                <li className="px-3 py-2 text-sm text-gray-500">Buscando…</li>
+              ) : visible.length === 0 ? (
                 <li className="px-3 py-2 text-sm text-gray-500">{emptyText}</li>
               ) : (
                 visible.map((opt, i) => (
