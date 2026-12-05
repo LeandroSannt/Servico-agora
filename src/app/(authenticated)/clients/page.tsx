@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { Plus, Search, Users, Edit, Trash2, Phone, Mail, MoreVertical, Package, History, Wrench } from 'lucide-react'
 import { Button, Input, Badge, EmptyState, Modal, Pagination } from '@/components/ui'
@@ -48,6 +49,7 @@ export default function ClientsPage() {
   const [sellFor, setSellFor] = useState<Client | null>(null)
   const [historyFor, setHistoryFor] = useState<Client | null>(null)
   const [equipmentsFor, setEquipmentsFor] = useState<Client | null>(null)
+  const router = useRouter()
 
   const balanceInfo = (client: Client) => {
     const b = client.balances ?? []
@@ -97,7 +99,7 @@ export default function ClientsPage() {
   const ClientCard = ({ client }: { client: Client }) => {
     const balance = balanceInfo(client)
     return (
-    <div className="bg-white rounded-lg shadow-sm border p-4 space-y-3">
+    <div className="bg-white rounded-lg shadow-sm border p-4 space-y-3 cursor-pointer hover:border-blue-200 transition-colors" onClick={() => router.push(`/clients/${client.id}`)}>
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center font-medium text-green-600 flex-shrink-0">
@@ -291,7 +293,7 @@ export default function ClientsPage() {
                   {clients.map((client) => {
                     const balance = balanceInfo(client)
                     return (
-                    <TableRow key={client.id}>
+                    <TableRow key={client.id} className="cursor-pointer hover:bg-blue-50/60" onClick={() => router.push(`/clients/${client.id}`)}>
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center font-medium text-green-600">
@@ -343,7 +345,7 @@ export default function ClientsPage() {
                           <span className="text-gray-400">—</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
                           <Button variant="ghost" size="icon" title="Equipamentos" aria-label={`Equipamentos de ${client.name}`} onClick={() => setEquipmentsFor(client)}>
                             <Wrench className="w-4 h-4" />
