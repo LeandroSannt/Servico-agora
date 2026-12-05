@@ -6,13 +6,13 @@ import { useSession } from 'next-auth/react'
 import {
   ArrowLeft, Phone, Mail, MapPin, FileText, Edit, Package,
   ClipboardList, Wrench, DollarSign, ChevronDown, ChevronUp,
-  Play, CheckCircle, Inbox, Pause, Calendar,
+  Play, CheckCircle, Inbox, Pause,
 } from 'lucide-react'
 import { Button, Badge, Modal, Pagination } from '@/components/ui'
 import { usePageState } from '@/hooks/use-pagination'
 import { useClient } from '@/hooks/api'
 import { useOrders } from '@/hooks/api/use-orders'
-import { useClientPackages, type ClientPackage } from '@/hooks/api'
+import { useClientPackages } from '@/hooks/api'
 import { useClientEquipments, equipmentPhotoUrl } from '@/hooks/api'
 import ClientForm from '@/components/forms/ClientForm'
 import SellPackageModal from '@/components/packages/SellPackageModal'
