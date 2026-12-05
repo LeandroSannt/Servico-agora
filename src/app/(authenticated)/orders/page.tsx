@@ -363,9 +363,9 @@ export default function OrdersPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Cliente</TableHead>
-                  <TableHead>Equipamento</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Criada em</TableHead>
+                  <TableHead className="hidden sm:table-cell">Equipamento</TableHead>
+                  <TableHead className="hidden sm:table-cell">Status</TableHead>
+                  <TableHead className="hidden sm:table-cell">Criada em</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -399,8 +399,21 @@ export default function OrdersPage() {
                             </span>
                           )}
                         </div>
+                        {/* Mobile: status + equipamento + data inline */}
+                        <div className="flex items-center gap-1.5 mt-1 sm:hidden">
+                          <Badge variant={statusConfig.variant} className="text-[10px] px-1.5 py-0">
+                            <StatusIcon className="h-2.5 w-2.5 mr-0.5" />
+                            {statusConfig.label}
+                          </Badge>
+                          <span className="text-[10px] text-gray-400">{formatDate(order.createdAt)}</span>
+                        </div>
+                        {names.length > 0 && (
+                          <p className="text-[11px] text-gray-400 truncate max-w-[200px] mt-0.5 sm:hidden" title={names.join(', ')}>
+                            {summarizeNames(names)}
+                          </p>
+                        )}
                       </TableCell>
-                      <TableCell className="max-w-[220px]">
+                      <TableCell className="max-w-[220px] hidden sm:table-cell">
                         <span
                           className={`block truncate ${names.length ? 'text-sm text-gray-800' : 'text-gray-400'}`}
                           title={names.join(', ') || undefined}
@@ -408,13 +421,13 @@ export default function OrdersPage() {
                           {summarizeNames(names)}
                         </span>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <Badge variant={statusConfig.variant} className="whitespace-nowrap">
                           <StatusIcon className="h-3 w-3 mr-1" />
                           {statusConfig.label}
                         </Badge>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-gray-500">
+                      <TableCell className="whitespace-nowrap text-sm text-gray-500 hidden sm:table-cell">
                         {formatDate(order.createdAt)}
                       </TableCell>
                     </TableRow>
