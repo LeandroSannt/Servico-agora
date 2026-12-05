@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect } from 'react'
-import { Search, Plus, Edit2, Trash2, ClipboardList, Play, CheckCircle, ArrowRight, Calendar, X, DollarSign, Inbox, Pause } from 'lucide-react'
+import { Search, Plus, Edit2, Trash2, ClipboardList, Play, CheckCircle, ArrowRight, Calendar, X, DollarSign, Inbox, Pause, Package } from 'lucide-react'
 import { Button, Input, Modal, Badge, EmptyState, Select, Textarea, Pagination } from '@/components/ui'
 import { usePageState, useClampPage } from '@/hooks/use-pagination'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui'
@@ -105,6 +105,10 @@ function getDateRange(period: string): { startDate?: string; endDate?: string } 
     default:
       return {}
   }
+}
+
+function hasPackageUsage(order: Order): boolean {
+  return order.services.some(s => s.packageUsage)
 }
 
 const PAGE_SIZE = 20
@@ -386,7 +390,15 @@ export default function OrdersPage() {
                     >
                       <TableCell className="whitespace-nowrap">
                         <p className="font-medium text-gray-900">{order.client.name}</p>
-                        <p className="text-xs sm:text-sm text-gray-500">{order.client.phone}</p>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs sm:text-sm text-gray-500">{order.client.phone}</span>
+                          {hasPackageUsage(order) && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded px-1 py-px">
+                              <Package className="h-2.5 w-2.5" />
+                              Pacote
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="max-w-[220px]">
                         <span
@@ -567,11 +579,11 @@ export default function OrdersPage() {
                       <button
                         key={status}
                         onClick={() => {
-                          if (isCurrentStatus || isDisabled) return
+                          if (isCurrentStatus || isDisabled || updateStatusMutation.isPending) return
                           if (status === 'PAUSED') return
                           handleStatusChange(statusChangeOrder.id, status)
                         }}
-                        disabled={isCurrentStatus || isDisabled}
+                        disabled={isCurrentStatus || isDisabled || updateStatusMutation.isPending}
                         className={`flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-lg border transition-colors text-left ${
                           isCurrentStatus
                             ? 'bg-blue-50 border-blue-200 cursor-default'
