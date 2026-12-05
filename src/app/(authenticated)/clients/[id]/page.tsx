@@ -41,7 +41,7 @@ export default function ClientDetailPage() {
 
   const [editOpen, setEditOpen] = useState(false)
   const [sellOpen, setSellOpen] = useState(false)
-  const [osPage, setOsPage] = usePageState()
+  const [osPage, setOsPage] = usePageState(id)
   const [expandedPkg, setExpandedPkg] = useState<string | null>(null)
 
   const { data: client, isLoading: clientLoading } = useClient(id)
@@ -313,7 +313,7 @@ export default function ClientDetailPage() {
       </Modal>
 
       {/* Sell Package Modal */}
-      <SellPackageModal client={sellOpen ? { id, name: client.name } : null} onClose={() => setSellOpen(false)} />
+      <SellPackageModal client={sellOpen ? { id, name: client.name, storeId: client.storeId } : null} onClose={() => setSellOpen(false)} />
     </div>
   )
 }
