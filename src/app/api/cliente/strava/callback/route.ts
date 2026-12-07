@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     const athleteId = tokens.athlete.id
 
     // Find client by stravaAthleteId
-    let client = await prisma.client.findUnique({
+    const client = await prisma.client.findUnique({
       where: { stravaAthleteId: athleteId },
     })
 
