@@ -4,7 +4,11 @@ import { createClientSession } from '@/lib/strava/session'
 import { verifyPassword } from '@/lib/strava/password'
 
 export async function POST(request: NextRequest) {
-  const baseUrl = new URL('/', request.url).origin
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  const baseUrl = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL('/', request.url).origin
 
   const body = await request.formData()
   const email = (body.get('email') as string)?.trim().toLowerCase()

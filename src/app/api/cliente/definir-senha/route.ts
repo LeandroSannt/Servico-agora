@@ -3,7 +3,11 @@ import prisma from '@/lib/prisma'
 import { hashPassword } from '@/lib/strava/password'
 
 export async function POST(request: NextRequest) {
-  const baseUrl = new URL('/', request.url).origin
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  const baseUrl = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL('/', request.url).origin
   const redirectBase = `${baseUrl}/cliente/definir-senha`
 
   const body = await request.formData()

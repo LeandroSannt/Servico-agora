@@ -4,7 +4,11 @@ import prisma from '@/lib/prisma'
 import { createClientSession } from '@/lib/strava/session'
 
 export async function POST(request: NextRequest) {
-  const baseUrl = new URL('/', request.url).origin
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  const baseUrl = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL('/', request.url).origin
   const store = await cookies()
 
   const athleteRaw = store.get('strava-athlete')?.value

@@ -10,7 +10,11 @@ export async function GET(request: NextRequest) {
   const state = searchParams.get('state')
   const error = searchParams.get('error')
 
-  const baseUrl = new URL('/', request.url).origin
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  const baseUrl = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL('/', request.url).origin
 
   if (error) {
     return NextResponse.redirect(`${baseUrl}/cliente/login?error=access_denied`)
