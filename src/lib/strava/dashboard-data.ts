@@ -1,0 +1,184 @@
+import prisma from '@/lib/prisma'
+import { ensureStravaToken } from './ensure-token'
+import { fetchAthleteGear, fetchAthleteActivities } from './api'
+import type { StravaGear, StravaActivity } from './types'
+
+const MAINTENANCE_THRESHOLD_KM = 2000
+
+export async function loadDashboardData(clientId: string) {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    include: {
+      store: {
+        include: {
+          company: {
+            select: { id: true, name: true, primaryColor: true },
+          },
+        },
+      },
+      serviceOrders: {
+        include: {
+          services: {
+            include: {
+              equipments: {
+                include: { equipment: { select: { id: true, name: true } } },
+              },
+            },
+          },
+          products: true,
+        },
+        orderBy: { createdAt: 'desc' as const },
+      },
+      packages: {
+        where: { status: 'ACTIVE' },
+        include: { usages: { select: { quantity: true } } },
+      },
+      equipments: {
+        where: { isActive: true },
+        include: {
+          tags: true,
+          orderServices: {
+            include: {
+              orderService: {
+                include: { order: { select: { createdAt: true, orderNumber: true } } },
+              },
+            },
+            orderBy: { orderService: { createdAt: 'desc' as const } },
+          },
+        },
+      },
+    },
+  })
+
+  if (!client) return null
+
+  const hadStravaLinked = !!client.stravaAthleteId
+
+  // Financial
+  const nonVipOrders = client.serviceOrders.filter((o) => !o.isVipOrder)
+  const thisYear = new Date().getFullYear()
+  const yearOrders = nonVipOrders.filter((o) => o.createdAt.getFullYear() === thisYear)
+  const totalSpent = nonVipOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0)
+  const yearSpent = yearOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0)
+  const activePackages = client.packages.length
+  const remainingUses = client.packages.reduce((sum, p) => {
+    const used = p.usages.reduce((s, u) => s + u.quantity, 0)
+    return sum + Math.max(0, p.quantity - used)
+  }, 0)
+
+  // Strava
+  let stravaGear: StravaGear[] = []
+  let recentActivities: StravaActivity[] = []
+  let stravaConnected = false
+
+  const tokenResult = await ensureStravaToken(client.id)
+  if (tokenResult) {
+    stravaConnected = true
+    try {
+      const [gear, activities] = await Promise.all([
+        fetchAthleteGear(tokenResult.accessToken),
+        fetchAthleteActivities(tokenResult.accessToken, { per_page: 15 }),
+      ])
+      stravaGear = gear
+      recentActivities = activities
+    } catch (err) {
+      console.error('Failed to fetch Strava data:', err)
+    }
+  }
+
+  const totalStravaKm = stravaGear.reduce((sum, g) => sum + g.distance, 0) / 1000
+
+  const equipment = client.equipments.map((eq) => {
+    const gear = eq.stravaGearId ? stravaGear.find((g) => g.id === eq.stravaGearId) : null
+    const lastServiceOrder = eq.orderServices[0]?.orderService?.order
+    const serviceCount = eq.orderServices.length
+    const totalSpentOnEquipment = eq.orderServices.reduce((sum, ose) => {
+      const os = ose.orderService
+      return sum + Number(os.price) * os.quantity
+    }, 0)
+    const gearDistanceKm = gear ? gear.distance / 1000 : null
+
+    return {
+      id: eq.id,
+      name: eq.name,
+      brand: eq.brand,
+      model: eq.model,
+      tags: eq.tags.map((t) => t.label),
+      totalDistanceKm: gearDistanceKm,
+      retired: gear?.retired ?? false,
+      serviceCount,
+      totalSpentOnEquipment,
+      lastServiceDate: lastServiceOrder?.createdAt?.toISOString() ?? null,
+    }
+  })
+
+  const maintenanceAlerts = equipment
+    .filter((eq) => eq.totalDistanceKm !== null && eq.totalDistanceKm > MAINTENANCE_THRESHOLD_KM && !eq.retired)
+    .map((eq) => ({
+      equipmentId: eq.id,
+      equipmentName: eq.name,
+      totalDistanceKm: eq.totalDistanceKm!,
+      thresholdKm: MAINTENANCE_THRESHOLD_KM,
+    }))
+
+  const now = new Date()
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+  const monthActivities = recentActivities.filter((a) => new Date(a.start_date_local) >= monthStart)
+  const monthDistanceKm = Math.round(monthActivities.reduce((sum, a) => sum + a.distance / 1000, 0) * 10) / 10
+  const monthCalories = Math.round(monthActivities.reduce((sum, a) => sum + a.calories, 0))
+
+  const serviceHistory = client.serviceOrders.slice(0, 20).map((order) => ({
+    orderNumber: order.orderNumber,
+    status: order.status,
+    createdAt: order.createdAt.toISOString(),
+    totalAmount: Number(order.totalAmount),
+    isVipOrder: order.isVipOrder,
+    services: order.services.map((s) => ({
+      name: s.serviceName,
+      price: Number(s.price),
+      quantity: s.quantity,
+      equipments: s.equipments.map((e) => e.equipment.name),
+    })),
+    products: order.products.map((p) => ({
+      name: p.name,
+      quantity: p.quantity,
+      unitPrice: Number(p.unitPrice),
+    })),
+  }))
+
+  return {
+    client: {
+      name: client.name,
+      storeName: client.store.name,
+      companyName: client.store.company.name,
+      companyColor: client.store.company.primaryColor,
+    },
+    stravaConnected,
+    stravaExpired: hadStravaLinked && !stravaConnected,
+    financialSummary: {
+      totalSpent,
+      ordersCount: nonVipOrders.length,
+      yearSpent,
+      yearOrdersCount: yearOrders.length,
+      activePackages,
+      remainingUses,
+      costPerKm: totalStravaKm > 0 ? totalSpent / totalStravaKm : null,
+    },
+    equipment,
+    maintenanceAlerts,
+    activitySummary: { monthDistanceKm, monthActivityCount: monthActivities.length, monthCalories },
+    recentActivities: recentActivities.slice(0, 10).map((a) => ({
+      id: a.id,
+      name: a.name,
+      sportType: a.sport_type,
+      startDate: a.start_date_local,
+      distanceKm: Math.round((a.distance / 1000) * 100) / 100,
+      movingTimeMin: Math.round(a.moving_time / 60),
+      elevationGain: Math.round(a.total_elevation_gain),
+      avgSpeedKmh: Math.round(a.average_speed * 3.6 * 10) / 10,
+      calories: a.calories,
+      gearId: a.gear_id,
+    })),
+    serviceHistory,
+  }
+}

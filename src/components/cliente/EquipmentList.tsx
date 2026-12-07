@@ -25,7 +25,7 @@ function formatKm(km: number) {
   return km.toLocaleString('pt-BR', { maximumFractionDigits: 0 })
 }
 
-const MAINTENANCE_THRESHOLD = 3000
+const MAINTENANCE_THRESHOLD = 2000
 
 export default function EquipmentList({ equipment }: Props) {
   if (equipment.length === 0) {

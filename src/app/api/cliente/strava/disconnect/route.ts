@@ -5,7 +5,7 @@ import { getClientSession, clearClientSession } from '@/lib/strava/session'
 export async function POST() {
   const session = await getClientSession()
   if (!session) {
-    return NextResponse.redirect(new URL('/cliente/login', process.env.AUTH_URL || 'http://localhost:3001'))
+    return NextResponse.redirect(new URL('/cliente/login', process.env.AUTH_URL || 'http://localhost:3001'), 303)
   }
 
   await prisma.client.update({
@@ -18,5 +18,5 @@ export async function POST() {
   })
 
   await clearClientSession()
-  return NextResponse.redirect(new URL('/cliente/login', process.env.AUTH_URL || 'http://localhost:3001'))
+  return NextResponse.redirect(new URL('/cliente/login', process.env.AUTH_URL || 'http://localhost:3001'), 303)
 }

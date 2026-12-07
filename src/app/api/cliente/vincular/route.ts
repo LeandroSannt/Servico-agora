@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
 
   const athleteRaw = store.get('strava-athlete')?.value
   if (!athleteRaw) {
-    return NextResponse.redirect(`${baseUrl}/cliente/login?error=session_expired`)
+    return NextResponse.redirect(`${baseUrl}/cliente/login?error=session_expired`, 303)
   }
 
   let athlete: {
@@ -23,28 +23,34 @@ export async function POST(request: NextRequest) {
   try {
     athlete = JSON.parse(athleteRaw)
   } catch {
-    return NextResponse.redirect(`${baseUrl}/cliente/login?error=invalid_session`)
+    return NextResponse.redirect(`${baseUrl}/cliente/login?error=invalid_session`, 303)
   }
 
   const body = await request.formData()
   const phone = (body.get('phone') as string)?.replace(/\D/g, '')
 
   if (!phone || phone.length < 10) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=invalid_phone`)
+    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=invalid_phone`, 303)
   }
 
-  // Find client by phone
-  const client = await prisma.client.findFirst({
-    where: { phone: { contains: phone } },
+  // Find client by phone (match last 8-9 digits to handle formatting differences)
+  const phoneSuffix = phone.slice(-9)
+  const candidates = await prisma.client.findMany({
+    where: { phone: { endsWith: phoneSuffix } },
   })
+  const client = candidates.find(
+    (c) => c.phone.replace(/\D/g, '') === phone
+  ) ?? candidates.find(
+    (c) => c.phone.replace(/\D/g, '').endsWith(phoneSuffix)
+  )
 
   if (!client) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=not_found`)
+    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=not_found`, 303)
   }
 
   // Check if already linked to a different Strava account
   if (client.stravaAthleteId && client.stravaAthleteId !== athlete.id) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=already_linked`)
+    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=already_linked`, 303)
   }
 
   // Check if another client already uses this Strava account
@@ -52,7 +58,7 @@ export async function POST(request: NextRequest) {
     where: { stravaAthleteId: athlete.id },
   })
   if (existingLink && existingLink.id !== client.id) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=strava_in_use`)
+    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=strava_in_use`, 303)
   }
 
   // Link Strava account
@@ -68,5 +74,5 @@ export async function POST(request: NextRequest) {
 
   store.delete('strava-athlete')
   await createClientSession(client.id)
-  return NextResponse.redirect(`${baseUrl}/cliente`)
+  return NextResponse.redirect(`${baseUrl}/cliente`, 303)
 }
