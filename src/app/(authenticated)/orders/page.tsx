@@ -13,6 +13,7 @@ import { useOrders, useDeleteOrder, useUpdateOrderStatus } from '@/hooks/api'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
+import { statusSinceDate } from '@/lib/orders/status-date'
 
 interface OrderService {
   id: string
@@ -37,8 +38,12 @@ interface Order {
   store: { id: string; name: string }
   services: OrderService[]
   products?: { id: string; name: string; quantity: number; unitPrice: number | string }[]
+  createdBy?: { id: string; name: string } | null
   createdAt: string
   updatedAt: string
+  statusChangedAt?: string | null
+  finishedAt?: string | null
+  paidAt?: string | null
 }
 
 const STATUS_OPTIONS = [
@@ -365,6 +370,7 @@ export default function OrdersPage() {
                   <TableHead>Cliente</TableHead>
                   <TableHead className="hidden sm:table-cell">Equipamento</TableHead>
                   <TableHead className="hidden sm:table-cell">Status</TableHead>
+                  <TableHead className="hidden sm:table-cell">Aberta por</TableHead>
                   <TableHead className="hidden sm:table-cell">Criada em</TableHead>
                 </TableRow>
               </TableHeader>
@@ -373,6 +379,8 @@ export default function OrdersPage() {
                   const statusConfig = STATUS_CONFIG[order.status]
                   const StatusIcon = statusConfig.icon
                   const names = orderEquipmentNames(order.services)
+                  const statusSince = formatDate(statusSinceDate(order))
+                  const openedBy = order.createdBy?.name
                   return (
                     <TableRow
                       key={order.id}
@@ -405,8 +413,12 @@ export default function OrdersPage() {
                             <StatusIcon className="h-2.5 w-2.5 mr-0.5" />
                             {statusConfig.label}
                           </Badge>
-                          <span className="text-[10px] text-gray-400">{formatDate(order.createdAt)}</span>
+                          <span className="text-[10px] text-gray-400">desde {statusSince}</span>
                         </div>
+                        <p className="text-[10px] text-gray-400 mt-0.5 sm:hidden">
+                          Aberta em {formatDate(order.createdAt)}
+                          {openedBy && ` por ${openedBy}`}
+                        </p>
                         {names.length > 0 && (
                           <p className="text-[11px] text-gray-400 truncate max-w-[200px] mt-0.5 sm:hidden" title={names.join(', ')}>
                             {summarizeNames(names)}
@@ -426,6 +438,14 @@ export default function OrdersPage() {
                           <StatusIcon className="h-3 w-3 mr-1" />
                           {statusConfig.label}
                         </Badge>
+                        <p className="text-xs text-gray-500 mt-1 whitespace-nowrap" title="Data da última alteração de status">
+                          desde {statusSince}
+                        </p>
+                      </TableCell>
+                      <TableCell className="max-w-[180px] hidden sm:table-cell">
+                        <span className={`block truncate text-sm ${openedBy ? 'text-gray-800' : 'text-gray-400'}`} title={openedBy}>
+                          {openedBy || '—'}
+                        </span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-sm text-gray-500 hidden sm:table-cell">
                         {formatDate(order.createdAt)}
@@ -545,7 +565,11 @@ export default function OrdersPage() {
 
             {/* Dates */}
             <div className="border-t pt-4 text-xs sm:text-sm text-gray-600 space-y-1">
-              <p>Criado em: {formatDate(viewOrder.createdAt)}</p>
+              <p>
+                Criado em: {formatDate(viewOrder.createdAt)}
+                {viewOrder.createdBy?.name && ` por ${viewOrder.createdBy.name}`}
+              </p>
+              <p>Status alterado em: {formatDate(statusSinceDate(viewOrder))}</p>
               <p>Atualizado em: {formatDate(viewOrder.updatedAt)}</p>
             </div>
           </div>
