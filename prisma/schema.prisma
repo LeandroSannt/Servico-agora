@@ -132,6 +132,9 @@ model Client {
 
   notes     String?
 
+  // Autenticação do cliente
+  passwordHash String? @map("password_hash")
+
   // Strava OAuth
   stravaAthleteId    Int?      @unique @map("strava_athlete_id")
   stravaAccessToken  String?   @map("strava_access_token")
