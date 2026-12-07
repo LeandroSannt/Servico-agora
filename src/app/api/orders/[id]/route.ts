@@ -107,6 +107,11 @@ export async function PATCH(
 
     const updateData: Record<string, unknown> = { status }
 
+    // Data da última troca de status (mostrada na listagem); reenviar o mesmo status não a altera
+    if (status !== existingOrder.status) {
+      updateData.statusChangedAt = new Date()
+    }
+
     // Se está finalizando, adicionar data de conclusão
     if (status === 'FINISHED' && existingOrder.status !== 'FINISHED') {
       updateData.finishedAt = new Date()

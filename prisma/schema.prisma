@@ -191,6 +191,8 @@ model ServiceOrder {
   updatedAt   DateTime  @updatedAt @map("updated_at")
   finishedAt  DateTime? @map("finished_at")
   paidAt      DateTime? @map("paid_at")
+  // Última troca de status. Nulo nas OS anteriores ao campo (a UI cai em paidAt/finishedAt/updatedAt)
+  statusChangedAt DateTime? @map("status_changed_at")
 
   // Notificações enviadas?
   emailSent    Boolean   @default(false) @map("email_sent")
