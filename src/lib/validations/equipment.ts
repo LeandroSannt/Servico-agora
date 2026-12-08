@@ -41,6 +41,7 @@ export const updateEquipmentSchema = z.object({
   serialNumber: patchText,
   color: patchText,
   notes: patchText,
+  stravaGearId: patchText,
   isActive: z.boolean().optional(),
   tags: tagsField,
 })

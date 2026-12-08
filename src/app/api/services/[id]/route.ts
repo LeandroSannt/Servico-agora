@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { serviceSchema } from '@/lib/validations'
+import { requireServiceAccess } from '@/lib/services/access'
+import { denyIfCannotMoveToStore } from '@/lib/store-record-access'
 
 // GET /api/services/[id] - Buscar serviço por ID
 export async function GET(
@@ -9,6 +11,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params
+    const { error } = await requireServiceAccess(id)
+    if (error) return error
 
     const service = await prisma.service.findUnique({
       where: { id },
@@ -41,19 +45,14 @@ export async function PUT(
 ) {
   try {
     const { id } = await params
+    const { user, service: existingService, error } = await requireServiceAccess(id, 'editar')
+    if (error) return error
+
     const body = await request.json()
     const validatedData = serviceSchema.partial().parse(body)
 
-    const existingService = await prisma.service.findUnique({
-      where: { id },
-    })
-
-    if (!existingService) {
-      return NextResponse.json(
-        { error: 'Serviço não encontrado' },
-        { status: 404 }
-      )
-    }
+    const moveDenied = await denyIfCannotMoveToStore(user, existingService.storeId, validatedData.storeId)
+    if (moveDenied) return moveDenied
 
     const service = await prisma.service.update({
       where: { id },
@@ -82,17 +81,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-
-    const existingService = await prisma.service.findUnique({
-      where: { id },
-    })
-
-    if (!existingService) {
-      return NextResponse.json(
-        { error: 'Serviço não encontrado' },
-        { status: 404 }
-      )
-    }
+    const { error } = await requireServiceAccess(id, 'excluir')
+    if (error) return error
 
     // Soft delete - apenas desativa
     await prisma.service.update({

@@ -27,6 +27,40 @@ export function useClientEquipments(clientId: string | null | undefined, opts: {
   })
 }
 
+export interface EquipmentMaintenance {
+  id: string
+  name: string
+  totalKm: number | null
+  recommendations: { id: string; text: string; orderNumber: string; createdAt: string }[]
+  alerts: {
+    key: string
+    label: string
+    icon: string
+    kmSince: number
+    thresholdKm: number
+    status: 'overdue' | 'warning'
+  }[]
+}
+
+/** Km, componentes vencidos e recomendações em aberto dos equipamentos do cliente (vazio se não há). */
+export function useClientMaintenance(clientId: string | null | undefined) {
+  return useQuery<EquipmentMaintenance[]>({
+    queryKey: ['client-maintenance', clientId],
+    queryFn: async () => (await axios.get(`/api/clients/${clientId}/maintenance`)).data.equipments,
+    enabled: !!clientId,
+  })
+}
+
+/** A loja dá baixa na recomendação do mecânico (resolvida em outra visita). */
+export function useResolveClientRecommendation(clientId: string | null | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (recommendationId: string) =>
+      (await axios.patch(`/api/clients/${clientId}/recommendations/${recommendationId}`)).data as { ok: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['client-maintenance', clientId] }),
+  })
+}
+
 function useInvalidate(clientId: string) {
   const queryClient = useQueryClient()
   // Prefixo: invalida as variantes com e sem arquivados

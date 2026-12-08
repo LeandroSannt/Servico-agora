@@ -131,6 +131,26 @@ model Client {
   zipCode   String? @map("zip_code")
 
   notes     String?
+
+  // Autenticação do cliente
+  passwordHash String? @map("password_hash")
+
+  // Strava OAuth
+  stravaAthleteId    Int?      @unique @map("strava_athlete_id")
+  stravaAccessToken  String?   @map("strava_access_token")
+  stravaRefreshToken String?   @map("strava_refresh_token")
+  stravaTokenExpiresAt DateTime? @map("strava_token_expires_at")
+  // Foto de perfil do atleta no Strava (endereço público do CDN deles), mostrada no painel do cliente
+  stravaProfileUrl   String?   @map("strava_profile_url")
+
+  // Cache Strava (1 request/dia)
+  stravaCachedAt     DateTime? @map("strava_cached_at")
+  stravaCachedGear   Json?     @map("strava_cached_gear")
+  stravaCachedActivities Json? @map("strava_cached_activities")
+
+  // Último aviso de manutenção vencida que a loja mandou ao cliente (WhatsApp)
+  maintenanceContactedAt DateTime? @map("maintenance_contacted_at")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -152,6 +172,10 @@ model Service {
   name        String
   description String?
   price       Decimal  @db.Decimal(10, 2)
+
+  // Componentes da bike que o serviço renova (chaves de MAINTENANCE_INTERVALS);
+  // ao finalizar a OS, o medidor desses componentes zera na área do cliente
+  renewsComponents String[] @default([]) @map("renews_components")
 
   isActive    Boolean  @default(true) @map("is_active")
   createdAt   DateTime @default(now()) @map("created_at")
@@ -213,8 +237,44 @@ model ServiceOrder {
   packageUsages PackageUsage[]
   products OrderProduct[]
   photos   OrderPhoto[]
+  equipmentKms          OrderEquipmentKm[]
+  componentReplacements ComponentReplacement[]
+  recommendations       OrderRecommendation[]
 
   @@map("service_orders")
+}
+
+// Km do equipamento quando a OS foi finalizada. Fica fora de OrderServiceEquipment
+// porque editar a OS recria as linhas de serviço.
+model OrderEquipmentKm {
+  orderId     String       @map("order_id")
+  order       ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  equipmentId String       @map("equipment_id")
+  equipment   Equipment    @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  km          Float
+
+  @@id([orderId, equipmentId])
+  @@index([equipmentId])
+  @@map("order_equipment_kms")
+}
+
+// Recomendação do mecânico ao finalizar a OS (uma por OS + equipamento).
+// Enquanto não resolvida, aparece como alerta na área do cliente e no balcão.
+model OrderRecommendation {
+  id         String    @id @default(cuid())
+  text       String
+  createdAt  DateTime  @default(now()) @map("created_at")
+  // Cliente marcou "Já resolvi" ou a loja deu baixa
+  resolvedAt DateTime? @map("resolved_at")
+
+  orderId     String       @map("order_id")
+  order       ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  equipmentId String       @map("equipment_id")
+  equipment   Equipment    @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, equipmentId])
+  @@index([equipmentId])
+  @@map("order_recommendations")
 }
 
 // Foto do serviço da OS (base64 sem prefixo, já redimensionada no cliente).
@@ -279,6 +339,7 @@ model Equipment {
   serialNumber String?  @map("serial_number")
   color        String?
   notes        String?
+  stravaGearId String?  @map("strava_gear_id")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -286,12 +347,53 @@ model Equipment {
   clientId String @map("client_id")
   client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  orderServices OrderServiceEquipment[]
-  tags          EquipmentTag[]
-  photos        EquipmentPhoto[]
+  orderServices         OrderServiceEquipment[]
+  tags                  EquipmentTag[]
+  photos                EquipmentPhoto[]
+  componentReplacements ComponentReplacement[]
+  customComponents      CustomComponent[]
+  orderKms              OrderEquipmentKm[]
+  recommendations       OrderRecommendation[]
 
   @@index([clientId])
   @@map("equipments")
+}
+
+// Troca de componente: o uso atual é (km da bike - replacedAtKm) da troca mais recente.
+model ComponentReplacement {
+  id           String   @id @default(cuid())
+  componentKey String   @map("component_key")
+  replacedAtKm Float    @map("replaced_at_km")
+  replacedAt   DateTime @default(now()) @map("replaced_at")
+
+  equipmentId String    @map("equipment_id")
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  // Preenchido quando a troca veio de uma OS finalizada; nulo quando o cliente marcou "Troquei"
+  orderId String?       @map("order_id")
+  order   ServiceOrder? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId])
+  @@index([orderId])
+  @@map("component_replacements")
+}
+
+// Componente criado pelo cliente. O km rodado vem de ComponentReplacement (mesma key),
+// criado junto com o componente.
+model CustomComponent {
+  id          String   @id @default(cuid())
+  key         String
+  label       String
+  icon        String   @default("🔩")
+  thresholdKm Float    @default(0) @map("threshold_km")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  equipmentId String    @map("equipment_id")
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@unique([equipmentId, key])
+  @@index([equipmentId])
+  @@map("custom_components")
 }
 
 // Característica livre do equipamento (ex.: "Inverter", "220V")

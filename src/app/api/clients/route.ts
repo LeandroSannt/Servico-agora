@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { clientSchema } from '@/lib/validations'
-import { requireAuth, getCompanyFilter, getStoreFilter } from '@/lib/auth-utils'
+import { requireAuth } from '@/lib/auth-utils'
+import { storeScopeWhere } from '@/lib/store-scope'
 import { getBalancesByClient } from '@/lib/packages/client-packages'
 import { normalizeVipCompanyName } from '@/lib/vip'
 
@@ -17,24 +18,8 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1')
     const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '10') || 10, 1), 100)
 
-    // Construir filtro baseado no role do usuário
-    const storeFilter = getStoreFilter(user!)
-    const where: Record<string, unknown> = { ...storeFilter }
-
-    // Se SUPER_ADMIN ou COMPANY_ADMIN, pode filtrar por company
-    if (['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(user!.role)) {
-      const companyFilter = getCompanyFilter(user!)
-      if (companyFilter.companyId) {
-        where.store = { companyId: companyFilter.companyId }
-      }
-    }
-
-    // Se passou storeId específico, usar (respeitando permissão)
-    if (storeId) {
-      if (user!.role === 'SUPER_ADMIN' || user!.role === 'COMPANY_ADMIN' || user!.storeId === storeId) {
-        where.storeId = storeId
-      }
-    }
+    // Escopo por perfil; a loja pedida só vale para quem vê mais de uma loja
+    const where: Record<string, unknown> = storeScopeWhere(user!, storeId)
 
     if (search) {
       where.OR = [

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { Plus, Search, Users, Edit, Trash2, Phone, Mail, MoreVertical, Package, History, Wrench } from 'lucide-react'
 import { Button, Input, Badge, EmptyState, Modal, Pagination } from '@/components/ui'
@@ -12,7 +13,7 @@ import ClientForm from '@/components/forms/ClientForm'
 import SellPackageModal from '@/components/packages/SellPackageModal'
 import ClientPackagesModal from '@/components/packages/ClientPackagesModal'
 import ClientEquipmentsModal from '@/components/equipments/ClientEquipmentsModal'
-import { useClients, useDeleteClient } from '@/hooks/api'
+import { useClients, useDeleteClient, useMaintenanceDue } from '@/hooks/api'
 import { formatPhone, formatDocument } from '@/lib/utils'
 
 interface Client {
@@ -63,6 +64,9 @@ export default function ClientsPage() {
 
   const { data: clientsData, isLoading: loading } = useClients({ search, page, limit: PAGE_SIZE })
   const deleteMutation = useDeleteClient()
+  // Só aparece para loja que tem cliente com bike vinculada ao Strava e componente vencido
+  const { data: maintenanceDue = [] } = useMaintenanceDue()
+  const maintenancePending = maintenanceDue.filter((c) => c.needsContact).length
 
   const clients = clientsData?.data || []
   const pagination = clientsData?.pagination
@@ -228,6 +232,24 @@ export default function ClientsPage() {
           Novo Cliente
         </Button>
       </div>
+
+      {maintenanceDue.length > 0 && (
+        <Link
+          href="/clients/maintenance"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm transition-colors hover:bg-amber-100"
+        >
+          <span className="flex items-center gap-2 text-amber-900">
+            <Wrench className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              <strong className="font-semibold">
+                {maintenanceDue.length} {maintenanceDue.length === 1 ? 'cliente' : 'clientes'} com manutenção vencida
+              </strong>
+              {maintenancePending > 0 ? ` · ${maintenancePending} para avisar` : ' · todos avisados'}
+            </span>
+          </span>
+          <span className="shrink-0 font-medium text-amber-900 underline">Ver lista</span>
+        </Link>
+      )}
 
       {/* Search */}
       <Card>

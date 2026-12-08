@@ -78,15 +78,3 @@ export function getCompanyFilter(user: AuthUser): { companyId?: string } {
   }
   return user.companyId ? { companyId: user.companyId } : {}
 }
-
-/**
- * Retorna o filtro de store baseado no role do usuário
- * SUPER_ADMIN/COMPANY_ADMIN/MANAGER: vê todas as stores da company
- * EMPLOYEE: vê apenas a própria store
- */
-export function getStoreFilter(user: AuthUser): { storeId?: string } {
-  if (['SUPER_ADMIN', 'COMPANY_ADMIN', 'MANAGER'].includes(user.role)) {
-    return {}
-  }
-  return user.storeId ? { storeId: user.storeId } : {}
-}

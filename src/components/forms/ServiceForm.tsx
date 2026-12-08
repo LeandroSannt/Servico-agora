@@ -7,6 +7,7 @@ import { serviceSchema, type ServiceFormData } from '@/lib/validations'
 import { useCreateService, useUpdateService, useStores } from '@/hooks/api'
 import { useEffect } from 'react'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
+import { MAINTENANCE_INTERVALS } from '@/lib/strava/maintenance-intervals'
 
 interface ServiceFormProps {
   service?: {
@@ -15,6 +16,7 @@ interface ServiceFormProps {
     description: string | null
     price: number
     isActive: boolean
+    renewsComponents?: string[]
     store: { id: string; name: string }
   } | null
   onSuccess: () => void
@@ -37,6 +39,8 @@ export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFor
     handleSubmit,
     formState: { errors },
     setError,
+    watch,
+    setValue,
   } = useForm<ServiceFormData>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(serviceSchema) as any,
@@ -46,8 +50,18 @@ export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFor
       price: service?.price || 0,
       isActive: service?.isActive ?? true,
       storeId: service?.store?.id || '',
+      renewsComponents: service?.renewsComponents ?? [],
     },
   })
+
+  const renewsComponents = watch('renewsComponents') ?? []
+  const toggleComponent = (key: string) => {
+    setValue(
+      'renewsComponents',
+      renewsComponents.includes(key) ? renewsComponents.filter((k) => k !== key) : [...renewsComponents, key],
+      { shouldDirty: true }
+    )
+  }
 
   // Handle mutation errors
   useEffect(() => {
@@ -117,6 +131,34 @@ export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFor
           {...register('price')}
         />
       )}
+
+      <div>
+        <p className="block text-sm font-medium text-gray-700">Renova componentes da bike (opcional)</p>
+        <p className="mt-0.5 text-xs text-gray-500">
+          Ao finalizar uma OS com este serviço, o medidor destes componentes zera na área do cliente.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {MAINTENANCE_INTERVALS.map((item) => {
+            const selected = renewsComponents.includes(item.key)
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleComponent(item.key)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  selected
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <span className="mr-1">{item.icon}</span>
+                {item.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
       {service && (
         <div className="flex items-center gap-2">
