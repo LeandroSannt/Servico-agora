@@ -3,6 +3,7 @@ import { toBalances, type PackageBalance } from './balance'
 import { allocateFifo } from './allocate'
 import { splitOrderItem, type OrderItemInput } from './split'
 import { InvalidPackageUsageError } from './errors'
+import { applyDiscount } from '@/lib/orders/pricing'
 
 interface Params {
   orderId: string
@@ -88,6 +89,7 @@ export async function createOrderItemsWithPackages(tx: Prisma.TransactionClient,
           price: part.price,
           quantity: part.quantity,
           saveGlobally: part.saveGlobally,
+          notCharged: part.notCharged,
           equipments: equipmentLinks,
         },
       })
@@ -105,12 +107,19 @@ export async function createOrderItemsWithPackages(tx: Prisma.TransactionClient,
   }
 }
 
-/** Total cobrado: itens cobertos saem a 0; produtos somam quantidade x preço. Arredondado a centavos. */
+/**
+ * Total cobrado: itens cobertos e não cobrados saem a 0; produtos somam quantidade x preço; o
+ * desconto (%) incide sobre a soma. Arredondado a centavos.
+ */
 export function computeOrderTotal(
   items: OrderItemInput[],
-  products: { quantity: number; unitPrice: number }[] = []
+  products: { quantity: number; unitPrice: number }[] = [],
+  discountPercent: number = 0
 ): number {
-  const services = items.reduce((sum, i) => sum + i.price * Math.max(0, i.quantity - (i.usePackageQuantity ?? 0)), 0)
+  const services = items.reduce(
+    (sum, i) => (i.notCharged ? sum : sum + i.price * Math.max(0, i.quantity - (i.usePackageQuantity ?? 0))),
+    0
+  )
   const extras = products.reduce((sum, p) => sum + p.unitPrice * p.quantity, 0)
-  return Math.round((services + extras) * 100) / 100
+  return applyDiscount(services + extras, discountPercent)
 }

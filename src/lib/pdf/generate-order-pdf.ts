@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf'
+import { discountAmount, formatDiscountPercent, normalizeDiscount, roundCents } from '@/lib/orders/pricing'
 
 interface OrderService {
   name: string
@@ -24,6 +25,8 @@ export interface OrderPdfData {
   services: OrderService[]
   products?: OrderProduct[]
   totalAmount: number
+  /** Desconto em % sobre o subtotal (0 ou ausente: sem linha de desconto). */
+  discountPercent?: number
   createdAt: Date | string
   finishedAt?: Date | string | null
   paidAt?: Date | string | null
@@ -187,6 +190,23 @@ function buildOrderPdf(data: OrderPdfData): jsPDF {
   doc.setLineWidth(0.5)
   doc.line(margin, y, pageWidth - margin, y)
   y += 10
+
+  // Desconto: subtotal dos itens (serviços não cobrados já vêm a R$ 0) e o valor descontado
+  const discountPct = normalizeDiscount(data.discountPercent)
+  if (discountPct > 0) {
+    const subtotal = roundCents(
+      data.services.reduce((sum, s) => sum + s.price * s.quantity, 0) +
+        (data.products ?? []).reduce((sum, p) => sum + p.unitPrice * p.quantity, 0)
+    )
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'normal')
+    doc.text('Subtotal:', pageWidth - 70, y)
+    doc.text(formatCurrency(subtotal), pageWidth - margin, y, { align: 'right' })
+    y += 6
+    doc.text(`Desconto (${formatDiscountPercent(discountPct)}):`, pageWidth - 70, y)
+    doc.text(`-${formatCurrency(discountAmount(subtotal, discountPct))}`, pageWidth - margin, y, { align: 'right' })
+    y += 9
+  }
 
   // Total
   doc.setFontSize(14)

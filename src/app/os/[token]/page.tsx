@@ -23,6 +23,7 @@ const loadOrder = cache(async (token: string) => {
       status: true,
       pausedReason: true,
       totalAmount: true,
+      discountPercent: true,
       isVipOrder: true,
       createdAt: true,
       finishedAt: true,
@@ -74,6 +75,7 @@ export default async function PublicOrderPage({ params }: Props) {
     description: order.description,
     status: order.status,
     totalAmount: Number(order.totalAmount),
+    discountPercent: Number(order.discountPercent),
     isVipOrder: order.isVipOrder,
     createdAt: order.createdAt.toISOString(),
     client: { name: order.client.name, phone: '' },
@@ -84,6 +86,7 @@ export default async function PublicOrderPage({ params }: Props) {
       price: Number(s.price),
       quantity: s.quantity,
       packageUsage: s.packageUsage ? { quantity: s.packageUsage.quantity } : null,
+      notCharged: s.notCharged,
       equipments: s.equipments.map((e) => ({ equipment: { id: e.equipment.id, name: e.equipment.name } })),
     })),
     products: order.products.map((p) => ({

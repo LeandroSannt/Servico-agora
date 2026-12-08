@@ -34,6 +34,7 @@ describe('regroupOrderItems', () => {
         saveGlobally: false,
         isExisting: true,
         usePackageQuantity: 0,
+        notCharged: false,
         equipmentIds: [],
       },
       {
@@ -45,6 +46,7 @@ describe('regroupOrderItems', () => {
         saveGlobally: false,
         isExisting: true,
         usePackageQuantity: 0,
+        notCharged: false,
         equipmentIds: [],
       },
     ])
@@ -222,5 +224,20 @@ describe('catalogPriceFromItems', () => {
     expect(lookup('svc-a')).toBe(42.5)
     expect(lookup('svc-b')).toBeUndefined()
     expect(lookup('svc-x')).toBeUndefined()
+  })
+})
+
+describe('regroupOrderItems: não cobrado', () => {
+  it('preserva notCharged no item comum e no grupo com pacote', () => {
+    const result = regroupOrderItems(
+      [
+        item({ serviceId: 'svc-x', notCharged: true }),
+        item({ serviceId: 'svc-a', price: 0, quantity: 1, packageUsage: { quantity: 1 }, notCharged: true }),
+        item({ serviceId: 'svc-a', price: 30, quantity: 1, notCharged: true }),
+      ],
+      noCatalog
+    )
+    expect(result.map((r) => r.notCharged)).toEqual([true, true])
+    expect(result[1]).toMatchObject({ quantity: 2, usePackageQuantity: 1 })
   })
 })

@@ -5,6 +5,7 @@ export interface IncomingOrderItem {
   price: number | string
   quantity: number
   packageUsage?: { quantity: number } | null
+  notCharged?: boolean | null
   equipments?: { equipment: { id: string } }[] | null
 }
 
@@ -17,6 +18,7 @@ export interface FormOrderItem {
   saveGlobally: boolean
   isExisting: boolean
   usePackageQuantity: number
+  notCharged: boolean
   equipmentIds: string[]
 }
 
@@ -37,6 +39,7 @@ function plainItem(s: IncomingOrderItem): FormOrderItem {
     saveGlobally: false,
     isExisting: true,
     usePackageQuantity: 0,
+    notCharged: !!s.notCharged,
     equipmentIds: equipmentIdsOf(s),
   }
 }
@@ -82,6 +85,7 @@ export function regroupOrderItems(
       const charged = items[i]
       group.quantity += charged.quantity
       group.price = Number(charged.price)
+      group.notCharged = group.notCharged || !!charged.notCharged
       if (!group.description) group.description = charged.description || ''
       i++
     }

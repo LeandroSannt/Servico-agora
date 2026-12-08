@@ -9,6 +9,7 @@ import OrderForm from '@/components/forms/OrderForm'
 import OrderPhotos from '@/components/orders/OrderPhotos'
 import OrderReceipt from '@/components/orders/OrderReceipt'
 import OrderShareLink from '@/components/orders/OrderShareLink'
+import OrderPricingPanel from '@/components/orders/OrderPricingPanel'
 import FinishOrderModal from '@/components/orders/FinishOrderModal'
 import { useOrders, useDeleteOrder, useUpdateOrderStatus, fetchOrderEquipmentKm, type OrderEquipmentKm } from '@/hooks/api'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
@@ -24,6 +25,7 @@ interface OrderService {
   price: number
   quantity: number
   packageUsage?: { quantity: number; clientPackage: { id: string; name: string } } | null
+  notCharged?: boolean
   service?: { price: number | string } | null
   equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
 }
@@ -35,6 +37,7 @@ interface Order {
   status: 'RECEIVED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED' | 'PAID'
   totalAmount: number
   isVipOrder?: boolean
+  discountPercent?: number | string | null
   client: { id: string; name: string; phone: string; email: string | null }
   store: { id: string; name: string }
   services: OrderService[]
@@ -527,6 +530,15 @@ export default function OrdersPage() {
           <div className="space-y-4 sm:space-y-6">
             {/* Comprovante no estilo da planilha: cabe numa tela de celular para print ao cliente */}
             <OrderReceipt order={viewOrder} hideValues={!showValues} />
+
+            {/* Desconto e serviços não cobrados: até a OS ser paga (mesmo já finalizada) */}
+            {showValues && viewOrder.status !== 'PAID' && (
+              <OrderPricingPanel
+                key={`${viewOrder.id}-${viewOrder.updatedAt}`}
+                order={viewOrder}
+                onSaved={(updated) => setViewOrder(updated as Order)}
+              />
+            )}
 
             {/* Link público: o cliente acompanha andamento, valores e fotos sem login */}
             <OrderShareLink

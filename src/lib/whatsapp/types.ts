@@ -26,6 +26,8 @@ export interface OrderPaidMessageData {
   services: { name: string; price: number; quantity: number; description?: string | null; equipments?: string[] }[]
   products?: { name: string; quantity: number; unitPrice: number }[]
   totalAmount: number
+  /** Desconto em % (vai para o PDF). */
+  discountPercent?: number
   description?: string | null
   createdAt: Date | string
   finishedAt?: Date | string | null

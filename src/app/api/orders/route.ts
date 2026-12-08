@@ -6,7 +6,8 @@ import { orderDateFromInput } from '@/lib/order-date'
 import { requireAuth, getCompanyFilter } from '@/lib/auth-utils'
 import { sendOrderStatusWhatsApp } from '@/lib/whatsapp'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
-import { orderServicesInclude, orderProductsInclude, displayServiceName } from '@/lib/packages/order-include'
+import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
+import { canSeeValues } from '@/lib/values-visibility'
 import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS } from '@/lib/packages/order-request'
 import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
@@ -186,7 +187,12 @@ export async function POST(request: NextRequest) {
 
     // Calcular total (cliente VIP não paga: total zerado e snapshot na OS)
     const isVipOrder = client.isVip
-    const totalAmount = orderTotalFor(computeOrderTotal(validatedData.services, validatedData.products), isVipOrder)
+    // Desconto só por quem vê valores (o Funcionário não tem o campo)
+    const discountPercent = canSeeValues(user!.role) ? (validatedData.discountPercent ?? 0) : 0
+    const totalAmount = orderTotalFor(
+      computeOrderTotal(validatedData.services, validatedData.products, discountPercent),
+      isVipOrder
+    )
 
     // Criar ordem e itens (com consumo de pacote) em uma transação.
     // A OS é relida dentro da transação: um erro nessa leitura não deixa um 500 após o commit.
@@ -199,6 +205,7 @@ export async function POST(request: NextRequest) {
           clientId: validatedData.clientId,
           createdById: user!.id, // Usa o usuário autenticado
           totalAmount,
+          discountPercent,
           isVipOrder,
           ...(validatedData.createdAt && { createdAt: orderDateFromInput(validatedData.createdAt) }),
         },
@@ -244,7 +251,7 @@ export async function POST(request: NextRequest) {
         status: 'RECEIVED',
         services: order.services.map((s) => ({
           name: displayServiceName(s),
-          price: Number(s.price),
+          price: chargedPrice(s),
           quantity: s.quantity,
         })),
         totalAmount: Number(order.totalAmount),

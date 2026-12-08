@@ -41,6 +41,28 @@ describe('computeOrderTotal', () => {
   it('OS só com produtos', () => {
     expect(computeOrderTotal([], [{ quantity: 3, unitPrice: 0.1 }])).toBe(0.3)
   })
+
+  it('serviço não cobrado sai do total', () => {
+    expect(
+      computeOrderTotal([
+        { serviceName: 'Revisão', price: 100, quantity: 1 },
+        { serviceName: 'Calibragem', price: 20, quantity: 2, notCharged: true },
+      ])
+    ).toBe(100)
+  })
+
+  it('desconto em % incide sobre serviços cobrados e produtos', () => {
+    expect(
+      computeOrderTotal(
+        [
+          { serviceName: 'Revisão', price: 100, quantity: 1 },
+          { serviceName: 'Calibragem', price: 20, quantity: 1, notCharged: true },
+        ],
+        [{ quantity: 1, unitPrice: 50 }],
+        10
+      )
+    ).toBe(135)
+  })
 })
 
 describe('createOrderItemsWithPackages: guarda de entrada', () => {
@@ -72,6 +94,12 @@ describe('createOrderItemsWithPackages: guarda de entrada', () => {
 describe('displayServiceName', () => {
   it('acrescenta (pacote) quando coberto', () => {
     expect(displayServiceName({ serviceName: 'Limpeza', packageUsage: { quantity: 1 } })).toBe('Limpeza (pacote)')
+  })
+
+  it('acrescenta (não cobrado) na cortesia', () => {
+    expect(displayServiceName({ serviceName: 'Limpeza', packageUsage: null, notCharged: true })).toBe(
+      'Limpeza (não cobrado)'
+    )
   })
 
   it('mantém o nome quando não coberto', () => {

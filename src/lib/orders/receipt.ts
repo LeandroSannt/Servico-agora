@@ -6,6 +6,8 @@ export interface ReceiptServiceInput {
   price: number | string
   quantity: number
   packageUsage?: { quantity: number } | null
+  /** Serviço feito mas não cobrado (cortesia). */
+  notCharged?: boolean | null
   /** Equipamentos em que o serviço foi feito. */
   equipments?: { equipment: { id: string; name: string } }[] | null
 }
@@ -52,12 +54,17 @@ export function buildReceiptLines(
     const price = Number(s.price)
     const covered = Math.min(s.quantity, Math.max(0, s.packageUsage?.quantity ?? 0))
     const charged = s.quantity - covered
+    // Cortesia: a parte que seria cobrada aparece como "NÃO COBRADO" e vale 0
+    const chargedDetail = s.notCharged
+      ? charged > 1 ? `${charged}x NÃO COBRADO` : 'NÃO COBRADO'
+      : unitDetail(charged, price)
     let detail: string
-    if (covered === 0) detail = unitDetail(s.quantity, price)
+    if (covered === 0) detail = chargedDetail
     else if (charged === 0) detail = covered > 1 ? `${covered}x PACOTE` : 'PACOTE'
-    else detail = `${unitDetail(charged, price)} + ${covered} PACOTE`
+    else detail = `${chargedDetail} + ${covered} PACOTE`
     const equipments = (s.equipments ?? []).map((e) => e.equipment.name)
-    return { key: `s-${s.id}`, name: s.serviceName, detail, amount: price * charged, equipments }
+    const amount = s.notCharged ? 0 : price * charged
+    return { key: `s-${s.id}`, name: s.serviceName, detail, amount, equipments }
   })
 
   const productLines = products.map((p): ReceiptLine => {

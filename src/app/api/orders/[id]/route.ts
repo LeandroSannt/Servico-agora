@@ -7,7 +7,8 @@ import { requireAuth } from '@/lib/auth-utils'
 import { companyLogoUrl } from '@/lib/company-logo'
 import { orderDateFromInput } from '@/lib/order-date'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
-import { orderServicesInclude, orderProductsInclude, displayServiceName } from '@/lib/packages/order-include'
+import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
+import { canSeeValues } from '@/lib/values-visibility'
 import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS } from '@/lib/packages/order-request'
 import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
@@ -185,7 +186,7 @@ export async function PATCH(
             companyId: order.store.company.id,
             services: order.services.map((s) => ({
               name: displayServiceName(s),
-              price: Number(s.price),
+              price: chargedPrice(s),
               quantity: s.quantity,
               description: s.description,
               equipments: s.equipments.map((e) => e.equipment.name),
@@ -196,6 +197,7 @@ export async function PATCH(
               unitPrice: Number(p.unitPrice),
             })),
             totalAmount: Number(order.totalAmount),
+            discountPercent: order.isVipOrder ? 0 : Number(order.discountPercent),
             description: order.description,
             createdAt: order.createdAt,
             finishedAt: order.finishedAt,
@@ -222,7 +224,7 @@ export async function PATCH(
         pausedReason: status === 'PAUSED' ? (pausedReason || undefined) : undefined,
         services: order.services.map((s) => ({
           name: displayServiceName(s),
-          price: Number(s.price),
+          price: chargedPrice(s),
           quantity: s.quantity,
         })),
         totalAmount: Number(order.totalAmount),
@@ -289,7 +291,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error } = await requireAuth()
+    const { user, error } = await requireAuth()
     if (error) return error
 
     const { id } = await params
@@ -312,8 +314,13 @@ export async function PUT(
     }
 
     // Calcular novo total (preserva o snapshot VIP da OS: total zerado)
+    // Desconto: ausente (ou enviado pelo Funcionário, que não tem o campo) mantém o gravado
+    const discountPercent =
+      validatedData.discountPercent !== undefined && canSeeValues(user!.role)
+        ? validatedData.discountPercent
+        : Number(existingOrder.discountPercent)
     const totalAmount = orderTotalFor(
-      computeOrderTotal(validatedData.services, validatedData.products),
+      computeOrderTotal(validatedData.services, validatedData.products, discountPercent),
       existingOrder.isVipOrder
     )
 
@@ -330,6 +337,7 @@ export async function PUT(
         data: {
           description: validatedData.description,
           totalAmount,
+          discountPercent,
           ...(validatedData.createdAt && { createdAt: orderDateFromInput(validatedData.createdAt) }),
         },
       })
