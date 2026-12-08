@@ -10,6 +10,8 @@ export const orderServiceSchema = z.object({
   isExisting: z.boolean().optional(), // Serviço já existe na OS (não deve ser salvo globalmente)
   // Unidades deste item que saem do saldo de pacote do cliente (o servidor zera o preço)
   usePackageQuantity: z.coerce.number().int().min(0).optional(),
+  // Serviço feito mas não cobrado (cortesia): continua na OS e sai do total
+  notCharged: z.boolean().optional(),
   // Equipamentos do cliente em que o serviço foi feito (sem duplicados)
   equipmentIds: z
     .array(z.string().min(1))
@@ -33,6 +35,20 @@ export const orderProductSchema = z.object({
   saveToCatalog: z.boolean().optional(),
 })
 
+// Desconto em %: 0 a 100, arredondado a 2 casas (coluna Decimal(5,2))
+const discountPercentSchema = z.coerce
+  .number({ error: 'Informe o desconto' })
+  .min(0, 'Desconto não pode ser negativo')
+  .max(100, 'Desconto máximo é 100%')
+  .transform((v) => Math.round(v * 100) / 100)
+
+// Ajuste de cobrança no detalhe da OS (vale até a OS ser paga)
+export const updateOrderPricingSchema = z.object({
+  discountPercent: discountPercentSchema,
+  // Itens gravados (ids de order_services) que não serão cobrados; os demais voltam a ser cobrados
+  notChargedServiceIds: z.array(z.string().min(1)).default([]),
+})
+
 export const serviceOrderSchema = z
   .object({
     description: z.string().optional(),
@@ -47,6 +63,8 @@ export const serviceOrderSchema = z
     storeId: z.string().min(1, 'Loja é obrigatória'),
     services: z.array(orderServiceSchema),
     products: z.array(orderProductSchema).default([]),
+    // Desconto em % sobre o total. Ausente na edição: mantém o desconto gravado
+    discountPercent: discountPercentSchema.optional(),
   })
   // path em services: o OrderForm mostra o erro onde já mostrava "pelo menos um serviço"
   .refine((d) => d.services.length + d.products.length > 0, {
@@ -66,4 +84,5 @@ export const updateOrderStatusSchema = z.object({
 export type OrderServiceFormData = z.infer<typeof orderServiceSchema>
 export type OrderProductFormData = z.infer<typeof orderProductSchema>
 export type ServiceOrderFormData = z.infer<typeof serviceOrderSchema>
+export type UpdateOrderPricingData = z.infer<typeof updateOrderPricingSchema>
 export type UpdateOrderStatusFormData = z.infer<typeof updateOrderStatusSchema>

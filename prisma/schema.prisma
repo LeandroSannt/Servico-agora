@@ -207,6 +207,9 @@ model ServiceOrder {
   // Snapshot do VIP do cliente ao criar a OS; total gravado = 0 e fora da receita
   isVipOrder  Boolean @default(false) @map("is_vip_order")
 
+  // Desconto em % sobre o subtotal (serviços cobrados + produtos); 0 = sem desconto
+  discountPercent Decimal @default(0) @db.Decimal(5, 2) @map("discount_percent")
+
   // Link público do detalhe para o cliente (/os/<token>); gerado ao compartilhar
   publicToken String? @unique @map("public_token")
 
@@ -313,6 +316,9 @@ model OrderService {
   description  String?
   price        Decimal @db.Decimal(10, 2)
   quantity     Int     @default(1)
+
+  // Serviço feito mas não cobrado (cortesia): mantém o preço para exibição e sai do total
+  notCharged   Boolean @default(false) @map("not_charged")
 
   // Se é um serviço novo que deve ser salvo globalmente
   saveGlobally Boolean @default(false) @map("save_globally")

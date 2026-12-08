@@ -8,6 +8,8 @@ export interface OrderItemInput {
   quantity: number
   saveGlobally?: boolean
   usePackageQuantity?: number
+  /** Serviço feito mas não cobrado (cortesia). */
+  notCharged?: boolean
   /** Equipamentos do cliente desta linha; copiados para cada registro gerado pela divisão. */
   equipmentIds?: string[]
 }
@@ -19,6 +21,7 @@ export interface SplitItem {
   price: number
   quantity: number
   saveGlobally: boolean
+  notCharged: boolean
   /** Presente só nos itens cobertos pelo pacote (preço 0). */
   allocation?: Allocation
 }
@@ -29,6 +32,8 @@ export function splitOrderItem(item: OrderItemInput, allocations: Allocation[]):
     serviceId: item.serviceId?.trim() || null,
     serviceName: item.serviceName,
     description: item.description || null,
+    // Vai em todos os registros da linha: o form reagrupa e lê de qualquer um deles
+    notCharged: item.notCharged ?? false,
   }
 
   const covered: SplitItem[] = allocations.map((allocation) => ({

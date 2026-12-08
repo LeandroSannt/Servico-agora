@@ -25,6 +25,15 @@ describe('buildReceiptLines', () => {
     expect(line).toMatchObject({ detail: '2x 40,00 + 1 PACOTE', amount: 80 })
   })
 
+  it('serviço não cobrado sai como NÃO COBRADO e vale 0', () => {
+    const [one, two] = buildReceiptLines([
+      { id: 'a', serviceName: 'Calibragem', price: 20, quantity: 1, notCharged: true },
+      { id: 'b', serviceName: 'Lavagem', price: 40, quantity: 3, notCharged: true, packageUsage: { quantity: 1 } },
+    ])
+    expect(one).toMatchObject({ detail: 'NÃO COBRADO', amount: 0 })
+    expect(two).toMatchObject({ detail: '2x NÃO COBRADO + 1 PACOTE', amount: 0 })
+  })
+
   it('serviço traz os equipamentos em que foi feito', () => {
     const [withEq, without] = buildReceiptLines([
       {

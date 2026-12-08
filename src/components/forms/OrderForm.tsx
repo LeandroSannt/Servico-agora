@@ -30,6 +30,7 @@ import {
   syncUseWithQuantity,
 } from '@/lib/packages/form-balance'
 import { toDateInputValue } from '@/lib/order-date'
+import { applyDiscount, discountAmount, formatDiscountPercent, normalizeDiscount } from '@/lib/orders/pricing'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Plus, Trash2, X, UserPlus, Store, Package } from 'lucide-react'
 
@@ -42,6 +43,7 @@ interface OrderFormProps {
     status: string
     totalAmount: number
     isVipOrder?: boolean
+    discountPercent?: number | string | null
     client: { id: string; name: string }
     store: { id: string; name: string }
     services: {
@@ -52,6 +54,7 @@ interface OrderFormProps {
       price: number
       quantity: number
       packageUsage?: { quantity: number; clientPackage: { id: string; name: string } } | null
+      notCharged?: boolean
       service?: { price: number | string } | null
       equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
     }[]
@@ -98,6 +101,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
     saveGlobally: false,
     isExisting: false,
     usePackageQuantity: 0,
+    notCharged: false,
     equipmentIds: [] as string[],
   }
 
@@ -129,6 +133,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         unitPrice: Number(p.unitPrice),
         productId: p.productId ?? undefined,
       })),
+      discountPercent: normalizeDiscount(order?.discountPercent),
     },
   })
 
@@ -402,12 +407,16 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
 
   const servicesTotal = () =>
     watchedServices?.reduce((sum, s, i) => {
+      if (s.notCharged) return sum
       const charged = Math.max(0, (Number(s.quantity) || 1) - (effectiveUse[i] ?? 0))
       return sum + (Number(s.price) || 0) * charged
     }, 0) || 0
 
   const productsTotal = () =>
     (watchedProducts ?? []).reduce((sum, p) => sum + (Math.round((Number(p.unitPrice) || 0) * 100) / 100) * (Number(p.quantity) || 0), 0)
+
+  const subtotal = servicesTotal() + productsTotal()
+  const discountPct = normalizeDiscount(watch('discountPercent'))
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -434,11 +443,14 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
       const normalizedData = {
         ...data,
         createdAt: dateUnchanged ? undefined : data.createdAt,
+        // Funcionário não tem o campo: não envia, e a API mantém o desconto gravado
+        discountPercent: showValues ? normalizeDiscount(data.discountPercent) : undefined,
         services: data.services.map((service, index) => ({
           ...service,
           price: Number(service.price) || 0,
           quantity: Number(service.quantity) || 1,
           usePackageQuantity: submitUse[index],
+          notCharged: service.notCharged === true,
         })),
         products: (data.products ?? []).map((p) => ({
           name: p.name,
@@ -790,9 +802,16 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                     )}
                     <div className="flex justify-between items-center mt-2">
                       {showValues ? (
-                        <p className="text-green-600 font-semibold">
-                          {formatCurrency(price)} x {charged} = {formatCurrency(price * charged)}
-                        </p>
+                        item.notCharged ? (
+                          <p className="text-gray-500">
+                            <span className="line-through">{formatCurrency(price * charged)}</span>{' '}
+                            <span className="font-semibold text-amber-700">não cobrado</span>
+                          </p>
+                        ) : (
+                          <p className="text-green-600 font-semibold">
+                            {formatCurrency(price)} x {charged} = {formatCurrency(price * charged)}
+                          </p>
+                        )
                       ) : (
                         <p className="text-gray-600">Quantidade</p>
                       )}
@@ -845,6 +864,14 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                 </div>
                 )
               })()}
+              {/* Cortesia: o serviço fica na OS, mas sai do total (só quem vê valores) */}
+              {showValues && !!watchedServices[index]?.serviceName && (
+                <Checkbox
+                  id={`not-charged-${field.id}`}
+                  label="Não cobrar este serviço"
+                  {...register(`services.${index}.notCharged`)}
+                />
+              )}
               <Controller
                 control={control}
                 name={`services.${index}.equipmentIds`}
@@ -894,12 +921,34 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
             </div>
           </>
         )}
+        <div className="flex items-center justify-between gap-3 text-sm text-gray-700">
+          <label htmlFor="order-discount" className="whitespace-nowrap">Desconto (%)</label>
+          <Input
+            id="order-discount"
+            type="number"
+            step="0.01"
+            min="0"
+            max="100"
+            placeholder="0"
+            className="w-28 text-right"
+            error={errors.discountPercent?.message}
+            {...register('discountPercent', {
+              setValueAs: (v) => (v === '' || v === null || v === undefined ? 0 : Number(v)),
+            })}
+          />
+        </div>
+        {!isVipOrder && discountPct > 0 && (
+          <div className="flex justify-between text-sm text-gray-700">
+            <span>Desconto ({formatDiscountPercent(discountPct)})</span>
+            <span>-{formatCurrency(discountAmount(subtotal, discountPct))}</span>
+          </div>
+        )}
         {isVipOrder && (
           <p className="text-sm text-amber-700">Cliente VIP: o total da OS será R$ 0,00</p>
         )}
         <div className="flex justify-between items-center text-lg font-bold">
           <span className="text-gray-900">Total:</span>
-          <span className="text-green-600">{formatCurrency(isVipOrder ? 0 : servicesTotal() + productsTotal())}</span>
+          <span className="text-green-600">{formatCurrency(isVipOrder ? 0 : applyDiscount(subtotal, discountPct))}</span>
         </div>
       </div>
       )}

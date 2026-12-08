@@ -218,6 +218,7 @@ export async function sendOrderPaidWhatsApp(data: OrderPaidMessageData): Promise
     })),
     products: data.products,
     totalAmount: data.totalAmount,
+    discountPercent: data.discountPercent,
     createdAt: data.createdAt,
     finishedAt: data.finishedAt,
     paidAt: data.paidAt,

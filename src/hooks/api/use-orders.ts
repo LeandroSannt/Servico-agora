@@ -160,6 +160,31 @@ export function useUpdateOrderStatus() {
   })
 }
 
+/** Desconto (%) e serviços não cobrados pelo detalhe da OS; devolve a OS atualizada. */
+export function useUpdateOrderPricing() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      discountPercent,
+      notChargedServiceIds,
+    }: {
+      id: string
+      discountPercent: number
+      notChargedServiceIds: string[]
+    }) => {
+      const response = await axios.patch(`/api/orders/${id}/pricing`, { discountPercent, notChargedServiceIds })
+      return response.data
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+    },
+  })
+}
+
 export function useDeleteOrder() {
   const queryClient = useQueryClient()
 

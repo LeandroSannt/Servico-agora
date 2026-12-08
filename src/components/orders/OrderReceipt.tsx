@@ -5,6 +5,7 @@
 
 import { buildReceiptLines, receiptSubtotal, type ReceiptServiceInput, type ReceiptProductInput } from '@/lib/orders/receipt'
 import { orderEquipmentNames } from '@/lib/equipments/order-equipments'
+import { discountAmount, formatDiscountPercent, normalizeDiscount } from '@/lib/orders/pricing'
 
 interface OrderReceiptProps {
   /** Página pública: esconde o telefone do cliente (o link pode ser repassado). */
@@ -17,6 +18,8 @@ interface OrderReceiptProps {
     status: 'RECEIVED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED' | 'PAID'
     totalAmount: number | string
     isVipOrder?: boolean
+    /** Desconto em % sobre o subtotal (Decimal da API chega como string). */
+    discountPercent?: number | string | null
     createdAt: string
     client: { name: string; phone: string }
     store?: { name: string } | null
@@ -47,6 +50,7 @@ export default function OrderReceipt({ order, hideClientPhone = false, hideValue
   const itemCols = hideValues ? 'grid-cols-1' : 'grid-cols-[1fr_6.5rem]'
   const subtotal = receiptSubtotal(lines)
   const total = Number(order.totalAmount)
+  const discountPct = order.isVipOrder ? 0 : normalizeDiscount(order.discountPercent)
   const equipments = orderEquipmentNames(order.services)
 
   return (
@@ -117,6 +121,21 @@ export default function OrderReceipt({ order, hideClientPhone = false, hideValue
           <p className="px-2 py-1.5 text-right font-medium text-gray-700">DESCONTO VIP =</p>
           <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">-{brl(subtotal)}</p>
         </div>
+      )}
+
+      {!hideValues && discountPct > 0 && subtotal > 0 && (
+        <>
+          <div className="grid grid-cols-[1fr_6.5rem] divide-x divide-gray-200 border-b border-gray-200">
+            <p className="px-2 py-1.5 text-right font-medium text-gray-700">SUBTOTAL =</p>
+            <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">{brl(subtotal)}</p>
+          </div>
+          <div className="grid grid-cols-[1fr_6.5rem] divide-x divide-gray-200 border-b border-gray-200">
+            <p className="px-2 py-1.5 text-right font-medium text-gray-700">
+              DESCONTO ({formatDiscountPercent(discountPct)}) =
+            </p>
+            <p className="whitespace-nowrap px-2 py-1.5 text-right text-gray-900">-{brl(discountAmount(subtotal, discountPct))}</p>
+          </div>
+        </>
       )}
 
       {/* Total */}
