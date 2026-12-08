@@ -8,6 +8,7 @@ interface Service {
   description: string | null
   price: number
   isActive: boolean
+  renewsComponents?: string[]
   storeId: string
   store: { id: string; name: string }
   createdAt: string

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { clientSchema } from '@/lib/validations'
 import { normalizeVipCompanyName } from '@/lib/vip'
+import { requireClientAccess } from '@/lib/equipments/client-access'
+import { denyIfCannotMoveToStore } from '@/lib/store-record-access'
 
 // GET /api/clients/[id] - Buscar cliente por ID
 export async function GET(
@@ -10,6 +12,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params
+    const { error } = await requireClientAccess(id)
+    if (error) return error
 
     const client = await prisma.client.findUnique({
       where: { id },
@@ -52,6 +56,9 @@ export async function PUT(
 ) {
   try {
     const { id } = await params
+    const { user, error } = await requireClientAccess(id, 'editar')
+    if (error) return error
+
     const body = await request.json()
     const validatedData = clientSchema.partial().parse(body)
 
@@ -65,6 +72,9 @@ export async function PUT(
         { status: 404 }
       )
     }
+
+    const moveDenied = await denyIfCannotMoveToStore(user, existingClient.storeId, validatedData.storeId)
+    if (moveDenied) return moveDenied
 
     // Nome da empresa só existe para VIP; ao desmarcar VIP é limpo
     const { isVip: vipInput, vipCompanyName: vipNameInput, ...rest } = validatedData
@@ -102,17 +112,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-
-    const existingClient = await prisma.client.findUnique({
-      where: { id },
-    })
-
-    if (!existingClient) {
-      return NextResponse.json(
-        { error: 'Cliente não encontrado' },
-        { status: 404 }
-      )
-    }
+    const { error } = await requireClientAccess(id, 'excluir')
+    if (error) return error
 
     // Vendas de pacote já foram pagas e somam na receita; o cascade as apagaria junto com o cliente
     const soldPackages = await prisma.clientPackage.count({ where: { clientId: id } })

@@ -10,7 +10,8 @@ export async function GET() {
 
   const data = await loadDashboardData(session.clientId)
   if (!data) {
-    return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 })
+    // Cadastro apagado: a sessão não vale mais
+    return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
   }
 
   return NextResponse.json(data)

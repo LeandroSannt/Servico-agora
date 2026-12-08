@@ -116,16 +116,44 @@ export function useUpdateOrder() {
   })
 }
 
+export interface OrderEquipmentKm {
+  id: string
+  name: string
+  suggestedKm: number | null
+  renews: { key: string; label: string; icon: string }[]
+  askKm: boolean
+  recommendation: string
+}
+
+/** Equipamentos da OS confirmados ao finalizar: km e recomendação (vazio = finaliza direto). */
+export async function fetchOrderEquipmentKm(orderId: string): Promise<OrderEquipmentKm[]> {
+  const { data } = await axios.get(`/api/orders/${orderId}/equipment-km`)
+  return data.equipments
+}
+
 export function useUpdateOrderStatus() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, status, pausedReason }: { id: string; status: string; pausedReason?: string }) => {
-      const response = await axios.patch(`/api/orders/${id}`, { status, pausedReason })
+    mutationFn: async ({
+      id,
+      status,
+      pausedReason,
+      equipmentKm,
+      recommendations,
+    }: {
+      id: string
+      status: string
+      pausedReason?: string
+      equipmentKm?: Record<string, number>
+      recommendations?: Record<string, string>
+    }) => {
+      const response = await axios.patch(`/api/orders/${id}`, { status, pausedReason, equipmentKm, recommendations })
       return response.data
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['client-maintenance'] }) // finalizar zera componentes
       queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
     },

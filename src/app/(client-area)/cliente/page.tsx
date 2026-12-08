@@ -6,12 +6,20 @@ import DashboardView from '@/components/cliente/DashboardView'
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Área do Cliente' }
 
-export default async function ClientDashboardPage() {
+export default async function ClientDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ strava?: string }>
+}) {
   const session = await getClientSession()
   if (!session) redirect('/cliente/login')
 
   const data = await loadDashboardData(session.clientId)
-  if (!data) redirect('/cliente/login')
+  // Cadastro apagado: a sessão não vale mais
+  if (!data) redirect('/cliente/login?error=session_expired')
 
-  return <DashboardView data={data} />
+  // Resultado de conectar/desconectar o Strava pelo painel
+  const { strava } = await searchParams
+
+  return <DashboardView initialData={data} stravaResult={strava} />
 }

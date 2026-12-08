@@ -2,13 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { createClientSession } from '@/lib/strava/session'
 import { verifyPassword } from '@/lib/strava/password'
+import { requestBaseUrl } from '@/lib/strava/request-base-url'
 
 export async function POST(request: NextRequest) {
-  const forwardedHost = request.headers.get('x-forwarded-host')
-  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
-  const baseUrl = forwardedHost
-    ? `${forwardedProto}://${forwardedHost}`
-    : new URL('/', request.url).origin
+  const baseUrl = requestBaseUrl(request)
 
   const body = await request.formData()
   const email = (body.get('email') as string)?.trim().toLowerCase()

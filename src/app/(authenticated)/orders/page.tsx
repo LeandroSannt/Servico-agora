@@ -9,7 +9,8 @@ import OrderForm from '@/components/forms/OrderForm'
 import OrderPhotos from '@/components/orders/OrderPhotos'
 import OrderReceipt from '@/components/orders/OrderReceipt'
 import OrderShareLink from '@/components/orders/OrderShareLink'
-import { useOrders, useDeleteOrder, useUpdateOrderStatus } from '@/hooks/api'
+import FinishOrderModal from '@/components/orders/FinishOrderModal'
+import { useOrders, useDeleteOrder, useUpdateOrderStatus, fetchOrderEquipmentKm, type OrderEquipmentKm } from '@/hooks/api'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
@@ -139,6 +140,8 @@ export default function OrdersPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [statusChangeOrder, setStatusChangeOrder] = useState<Order | null>(null)
   const [pausedReason, setPausedReason] = useState('')
+  const [finishData, setFinishData] = useState<{ order: Order; equipments: OrderEquipmentKm[] } | null>(null)
+  const [checkingFinish, setCheckingFinish] = useState(false)
 
   // Calcular datas baseado no período selecionado
   const dateFilters = useMemo(() => {
@@ -189,19 +192,51 @@ export default function OrdersPage() {
     }
   }
 
-  const handleStatusChange = async (orderId: string, newStatus: string, reason?: string) => {
+  const handleStatusChange = async (
+    orderId: string,
+    newStatus: string,
+    reason?: string,
+    equipmentKm?: Record<string, number>,
+    recommendations?: Record<string, string>
+  ) => {
     try {
       await updateStatusMutation.mutateAsync({
         id: orderId,
         status: newStatus,
         pausedReason: newStatus === 'PAUSED' ? reason : undefined,
+        equipmentKm,
+        recommendations,
       })
       setStatusChangeOrder(null)
+      setFinishData(null)
       setPausedReason('')
     } catch (error) {
       console.error('Erro ao atualizar status:', error)
       alert('Erro ao atualizar status')
     }
+  }
+
+  // Finalizar OS com equipamento: antes, o mecânico confirma o km (vem preenchido do Strava)
+  // e pode deixar uma recomendação para o cliente
+  const requestStatusChange = async (order: Order, newStatus: string) => {
+    if (checkingFinish) return
+    if (newStatus === 'FINISHED' && order.services.some((s) => s.equipments?.length)) {
+      setCheckingFinish(true)
+      try {
+        const equipments = await fetchOrderEquipmentKm(order.id)
+        if (equipments.length > 0) {
+          setStatusChangeOrder(null)
+          setFinishData({ order, equipments })
+          return
+        }
+      } catch (error) {
+        // Sem a lista, finaliza direto: o servidor usa o km do Strava
+        console.error('Erro ao buscar km dos equipamentos:', error)
+      } finally {
+        setCheckingFinish(false)
+      }
+    }
+    await handleStatusChange(order.id, newStatus)
   }
 
   const handleSuccess = () => {
@@ -225,7 +260,7 @@ export default function OrdersPage() {
     if (next.status === 'PAUSED') {
       setStatusChangeOrder(order)
     } else {
-      handleStatusChange(order.id, next.status)
+      requestStatusChange(order, next.status)
     }
   }
 
@@ -618,7 +653,7 @@ export default function OrdersPage() {
                         onClick={() => {
                           if (isCurrentStatus || isDisabled || updateStatusMutation.isPending) return
                           if (status === 'PAUSED') return
-                          handleStatusChange(statusChangeOrder.id, status)
+                          requestStatusChange(statusChangeOrder, status)
                         }}
                         disabled={isCurrentStatus || isDisabled || updateStatusMutation.isPending}
                         className={`flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-lg border transition-colors text-left ${
@@ -699,6 +734,19 @@ export default function OrdersPage() {
           </div>
         )}
       </Modal>
+
+      {finishData && (
+        <FinishOrderModal
+          key={finishData.order.id}
+          orderNumber={finishData.order.orderNumber}
+          equipments={finishData.equipments}
+          onConfirm={(equipmentKm, recommendations) =>
+            handleStatusChange(finishData.order.id, 'FINISHED', undefined, equipmentKm, recommendations)
+          }
+          onCancel={() => setFinishData(null)}
+          loading={updateStatusMutation.isPending}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       <Modal

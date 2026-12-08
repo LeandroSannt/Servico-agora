@@ -57,6 +57,10 @@ export const serviceOrderSchema = z
 export const updateOrderStatusSchema = z.object({
   status: z.enum(['RECEIVED', 'IN_PROGRESS', 'PAUSED', 'FINISHED', 'PAID']),
   pausedReason: z.string().optional(), // Motivo quando status = PAUSED
+  // Km de cada equipamento confirmado ao finalizar (equipmentId -> km)
+  equipmentKm: z.record(z.string(), z.coerce.number().min(0).max(1_000_000)).optional(),
+  // Recomendação do mecânico por equipamento ao finalizar (equipmentId -> texto; vazio apaga)
+  recommendations: z.record(z.string(), z.string().max(500, 'Recomendação com no máximo 500 caracteres')).optional(),
 })
 
 export type OrderServiceFormData = z.infer<typeof orderServiceSchema>

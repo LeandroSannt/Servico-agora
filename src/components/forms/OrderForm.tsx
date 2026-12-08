@@ -15,8 +15,11 @@ import {
   useStores,
   useClientPackages,
   useClientEquipments,
+  useClientMaintenance,
+  useResolveClientRecommendation,
 } from '@/hooks/api'
 import EquipmentPicker from '@/components/orders/EquipmentPicker'
+import ClientMaintenancePanel from '@/components/orders/ClientMaintenancePanel'
 import QuickEquipmentModal from '@/components/orders/QuickEquipmentModal'
 import OrderProductsSection from '@/components/orders/OrderProductsSection'
 import { regroupOrderItems, catalogPriceFromItems } from '@/lib/packages/regroup'
@@ -150,6 +153,9 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   const initialEquipmentIds = useRef(
     (order?.services ?? []).flatMap((s) => s.equipments?.map((e) => e.equipment.id) ?? [])
   )
+  // Km e componentes vencidos das bikes com Strava (vazio para cliente sem bike vinculada)
+  const { data: clientMaintenance = [] } = useClientMaintenance(clientId)
+  const resolveRecommendation = useResolveClientRecommendation(clientId)
   const {
     data: clientPackages,
     refetch: refetchBalances,
@@ -358,6 +364,42 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
     }
   }
 
+  /** Serviço sugerido pelo painel de manutenção: entra já com a bike marcada. */
+  const addSuggestedService = (serviceId: string, equipmentId: string) => {
+    const service = services.find((s) => s.id === serviceId)
+    if (!service) return
+    const items = getValues('services') ?? []
+    // Reaproveita a primeira linha ainda vazia em vez de deixar um "Serviço #1" em branco
+    const emptyIndex = items.findIndex((s, i) => !s.serviceId && !s.serviceName && showNewService !== i)
+    if (emptyIndex >= 0) {
+      handleServiceSelect(emptyIndex, serviceId)
+      const current = items[emptyIndex].equipmentIds ?? []
+      setValue(
+        `services.${emptyIndex}.equipmentIds`,
+        current.includes(equipmentId) ? current : [...current, equipmentId],
+        { shouldDirty: true }
+      )
+      return
+    }
+    const newItem = {
+      ...emptyServiceItem,
+      serviceId,
+      serviceName: service.name,
+      description: service.description || '',
+      price: Number(service.price),
+      equipmentIds: [equipmentId],
+    }
+    const next = [...items, newItem]
+    linkedServiceNames.current.set(serviceId, service.name)
+    append({
+      ...newItem,
+      usePackageQuantity: Math.min(
+        1,
+        availableBefore(next, computeEffectiveUse(next, balanceByService), items.length, balanceByService)
+      ),
+    })
+  }
+
   const servicesTotal = () =>
     watchedServices?.reduce((sum, s, i) => {
       const charged = Math.max(0, (Number(s.quantity) || 1) - (effectiveUse[i] ?? 0))
@@ -523,6 +565,19 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           )}
         </div>
       </div>
+
+      {clientId && (
+        <ClientMaintenancePanel
+          equipments={clientMaintenance}
+          services={services}
+          lines={watchedServices ?? []}
+          onAddService={addSuggestedService}
+          onResolveRecommendation={(id) => resolveRecommendation.mutate(id)}
+          resolvingRecommendationId={resolveRecommendation.isPending ? resolveRecommendation.variables : undefined}
+          // Sem os saldos, o uso de pacote da linha nova não teria como ser calculado
+          disabled={!balancesReady && !balancesError}
+        />
+      )}
 
       {/* Data de criação */}
       <div className="max-w-xs">

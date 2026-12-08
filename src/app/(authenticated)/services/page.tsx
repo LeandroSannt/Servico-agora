@@ -8,6 +8,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import ServiceForm from '@/components/forms/ServiceForm'
 import { useServices, useDeleteService } from '@/hooks/api'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
+import { MAINTENANCE_INTERVALS } from '@/lib/strava/maintenance-intervals'
 
 interface Service {
   id: string
@@ -15,11 +16,18 @@ interface Service {
   description: string | null
   price: number
   isActive: boolean
+  renewsComponents?: string[]
   store: { id: string; name: string }
   createdAt: string
 }
 
 const PAGE_SIZE = 20
+
+function renewedLabels(service: Service): string {
+  return MAINTENANCE_INTERVALS.filter((i) => service.renewsComponents?.includes(i.key))
+    .map((i) => `${i.icon} ${i.label}`)
+    .join(' · ')
+}
 
 export default function ServicesPage() {
   const [search, setSearch] = useState('')
@@ -78,6 +86,9 @@ export default function ServicesPage() {
           <p className="font-medium text-gray-900 truncate">{service.name}</p>
           {service.description && (
             <p className="text-sm text-gray-500 line-clamp-2 mt-0.5">{service.description}</p>
+          )}
+          {renewedLabels(service) && (
+            <p className="text-xs text-gray-500 mt-1">Renova: {renewedLabels(service)}</p>
           )}
         </div>
         <div className="relative ml-2">
@@ -197,7 +208,12 @@ export default function ServicesPage() {
               <TableBody>
                 {services.map((service) => (
                   <TableRow key={service.id}>
-                    <TableCell className="font-medium">{service.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {service.name}
+                      {renewedLabels(service) && (
+                        <p className="text-xs font-normal text-gray-500 mt-0.5">Renova: {renewedLabels(service)}</p>
+                      )}
+                    </TableCell>
                     <TableCell className="text-gray-600 max-w-xs truncate">
                       {service.description || '-'}
                     </TableCell>

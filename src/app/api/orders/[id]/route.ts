@@ -13,6 +13,9 @@ import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
 import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
+import { loadOrderEquipmentKm, syncOrderMaintenance } from '@/lib/strava/order-maintenance'
+
+const isDone = (status: string) => status === 'FINISHED' || status === 'PAID'
 
 // GET /api/orders/[id] - Buscar ordem por ID
 export async function GET(
@@ -82,7 +85,7 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
     console.log('[API Orders PATCH] Body recebido:', body)
-    const { status, pausedReason } = updateOrderStatusSchema.parse(body)
+    const { status, pausedReason, equipmentKm, recommendations } = updateOrderStatusSchema.parse(body)
     console.log('[API Orders PATCH] Status:', status, 'PausedReason:', pausedReason)
 
     const existingOrder = await prisma.serviceOrder.findUnique({
@@ -134,22 +137,37 @@ export async function PATCH(
       updateData.pausedReason = null
     }
 
-    const order = await prisma.serviceOrder.update({
-      where: { id },
-      data: updateData,
-      include: {
-        client: true,
-        createdBy: {
-          select: { id: true, name: true },
-        },
-        store: {
-          include: {
-            company: true,
+    // Ao concluir a OS: grava o km de cada bike e zera os componentes que os serviços renovam.
+    // O km confirmado no balcão vale sobre o do Strava; a busca fica fora da transação.
+    const isCompleting = isDone(status) && !isDone(existingOrder.status)
+    const kmByEquipment: Record<string, number> = {}
+    if (isCompleting) {
+      for (const e of await loadOrderEquipmentKm(id)) {
+        if (e.suggestedKm !== null) kmByEquipment[e.id] = e.suggestedKm
+      }
+      Object.assign(kmByEquipment, equipmentKm)
+    }
+
+    const order = await prisma.$transaction(async (tx) => {
+      const updated = await tx.serviceOrder.update({
+        where: { id },
+        data: updateData,
+        include: {
+          client: true,
+          createdBy: {
+            select: { id: true, name: true },
           },
+          store: {
+            include: {
+              company: true,
+            },
+          },
+          services: orderServicesInclude,
+          products: orderProductsInclude,
         },
-        services: orderServicesInclude,
-        products: orderProductsInclude,
-      },
+      })
+      if (isCompleting) await syncOrderMaintenance(tx, id, kmByEquipment, recommendations)
+      return updated
     })
 
     // Enviar notificações baseadas no status
@@ -340,6 +358,8 @@ export async function PUT(
           data: { orderId: id, name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, productId: p.productId },
         })
       }
+      // OS já concluída: as trocas de componente acompanham as linhas de serviço editadas
+      if (isDone(existingOrder.status)) await syncOrderMaintenance(tx, id)
       return tx.serviceOrder.findUniqueOrThrow({
         where: { id },
         include: {

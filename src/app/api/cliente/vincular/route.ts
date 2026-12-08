@@ -2,13 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import prisma from '@/lib/prisma'
 import { createClientSession } from '@/lib/strava/session'
+import { requestBaseUrl } from '@/lib/strava/request-base-url'
+import { stravaPhotoUrl } from '@/lib/strava/profile-photo'
 
 export async function POST(request: NextRequest) {
-  const forwardedHost = request.headers.get('x-forwarded-host')
-  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
-  const baseUrl = forwardedHost
-    ? `${forwardedProto}://${forwardedHost}`
-    : new URL('/', request.url).origin
+  const baseUrl = requestBaseUrl(request)
   const store = await cookies()
 
   const athleteRaw = store.get('strava-athlete')?.value
@@ -23,6 +21,7 @@ export async function POST(request: NextRequest) {
     accessToken: string
     refreshToken: string
     expiresAt: number
+    profileUrl?: string | null
   }
   try {
     athlete = JSON.parse(athleteRaw)
@@ -48,35 +47,57 @@ export async function POST(request: NextRequest) {
     (c) => c.phone.replace(/\D/g, '').endsWith(phoneSuffix)
   )
 
-  if (!client) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=not_found`, 303)
-  }
+  let clientId: string
 
-  // Check if already linked to a different Strava account
-  if (client.stravaAthleteId && client.stravaAthleteId !== athlete.id) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=already_linked`, 303)
-  }
+  if (client) {
+    // Check if already linked to a different Strava account
+    if (client.stravaAthleteId && client.stravaAthleteId !== athlete.id) {
+      return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=already_linked`, 303)
+    }
 
-  // Check if another client already uses this Strava account
-  const existingLink = await prisma.client.findUnique({
-    where: { stravaAthleteId: athlete.id },
-  })
-  if (existingLink && existingLink.id !== client.id) {
-    return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=strava_in_use`, 303)
-  }
+    // Check if another client already uses this Strava account
+    const existingLink = await prisma.client.findUnique({
+      where: { stravaAthleteId: athlete.id },
+    })
+    if (existingLink && existingLink.id !== client.id) {
+      return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=strava_in_use`, 303)
+    }
 
-  // Link Strava account
-  await prisma.client.update({
-    where: { id: client.id },
-    data: {
-      stravaAthleteId: athlete.id,
-      stravaAccessToken: athlete.accessToken,
-      stravaRefreshToken: athlete.refreshToken,
-      stravaTokenExpiresAt: new Date(athlete.expiresAt * 1000),
-    },
-  })
+    // Link Strava account to existing client
+    await prisma.client.update({
+      where: { id: client.id },
+      data: {
+        stravaAthleteId: athlete.id,
+        stravaAccessToken: athlete.accessToken,
+        stravaRefreshToken: athlete.refreshToken,
+        stravaTokenExpiresAt: new Date(athlete.expiresAt * 1000),
+        stravaProfileUrl: stravaPhotoUrl(athlete.profileUrl),
+      },
+    })
+    clientId = client.id
+  } else {
+    // Auto-register: create new client with default store
+    const defaultStore = await prisma.store.findFirst({ orderBy: { createdAt: 'asc' } })
+    if (!defaultStore) {
+      return NextResponse.redirect(`${baseUrl}/cliente/vincular?error=no_store`, 303)
+    }
+
+    const newClient = await prisma.client.create({
+      data: {
+        name: `${athlete.firstname} ${athlete.lastname}`.trim(),
+        phone,
+        storeId: defaultStore.id,
+        stravaAthleteId: athlete.id,
+        stravaAccessToken: athlete.accessToken,
+        stravaRefreshToken: athlete.refreshToken,
+        stravaTokenExpiresAt: new Date(athlete.expiresAt * 1000),
+        stravaProfileUrl: stravaPhotoUrl(athlete.profileUrl),
+      },
+    })
+    clientId = newClient.id
+  }
 
   store.delete('strava-athlete')
-  await createClientSession(client.id)
+  await createClientSession(clientId)
   return NextResponse.redirect(`${baseUrl}/cliente`, 303)
 }
