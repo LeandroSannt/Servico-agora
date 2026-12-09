@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderServiceSchema, serviceOrderSchema, orderProductSchema } from '@/lib/validations/order'
+import { orderServiceSchema, serviceOrderSchema, orderProductSchema, updateOrderPickupSchema } from '@/lib/validations/order'
 
 describe('orderServiceSchema.quantity', () => {
   const base = { serviceName: 'Limpeza', price: 30 }
@@ -100,5 +100,33 @@ describe('orderProductSchema: catálogo', () => {
   it('aceita produto do catálogo e saveToCatalog', () => {
     const r = orderProductSchema.parse({ name: 'Filtro', quantity: 2, unitPrice: 10, productId: 'p1', saveToCatalog: false })
     expect(r.productId).toBe('p1')
+  })
+})
+
+describe('previsão de retirada', () => {
+  const base = { clientId: 'c1', storeId: 's1', services: [{ serviceName: 'Limpeza', price: 30, quantity: 1 }] }
+
+  it('serviceOrderSchema aceita pickupAt ISO', () => {
+    const r = serviceOrderSchema.safeParse({ ...base, pickupAt: '2026-12-10T13:00:00.000Z' })
+    expect(r.success).toBe(true)
+    expect(r.data?.pickupAt).toBe('2026-12-10T13:00:00.000Z')
+  })
+
+  it('serviceOrderSchema aceita pickupAt ausente (o PUT não envia)', () => {
+    expect(serviceOrderSchema.safeParse(base).success).toBe(true)
+  })
+
+  it('serviceOrderSchema rejeita datetime-local cru (sem fuso)', () => {
+    const r = serviceOrderSchema.safeParse({ ...base, pickupAt: '2026-12-10T10:00' })
+    expect(r.success).toBe(false)
+    expect(r.error?.issues[0].message).toBe('Data de retirada inválida')
+  })
+
+  it('updateOrderPickupSchema exige pickupAt e limita o motivo a 300', () => {
+    expect(updateOrderPickupSchema.safeParse({ reason: 'x' }).success).toBe(false)
+    expect(updateOrderPickupSchema.safeParse({ pickupAt: '2026-12-10T13:00:00.000Z', reason: 'x'.repeat(300) }).success).toBe(true)
+    const r = updateOrderPickupSchema.safeParse({ pickupAt: '2026-12-10T13:00:00.000Z', reason: 'x'.repeat(301) })
+    expect(r.success).toBe(false)
+    expect(r.error?.issues[0].message).toBe('Motivo com no máximo 300 caracteres')
   })
 })
