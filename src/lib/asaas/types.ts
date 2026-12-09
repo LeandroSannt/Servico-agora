@@ -14,6 +14,8 @@ export interface AsaasPayment {
   invoiceUrl?: string | null
   paymentDate?: string | null
   externalReference?: string | null
+  installment?: string | null
+  billingType?: string
 }
 
 export interface AsaasWebhookPayload {

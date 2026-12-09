@@ -17,7 +17,43 @@ export interface AsaasClient {
   cancelSubscription(id: string): Promise<void>
   listSubscriptionPayments(id: string): Promise<AsaasPayment[]>
   listCustomerSubscriptions(customerId: string): Promise<AsaasSubscriptionSummary[]>
+
+  // Cobrança avulsa (pagamento da OS) e webhook da empresa
+  createPayment(input: AsaasCreatePaymentInput): Promise<{ id: string; installment: string | null; invoiceUrl: string | null }>
+  getPixQrCode(paymentId: string): Promise<{ encodedImage: string; payload: string; expirationDate: string }>
+  getPayment(paymentId: string): Promise<AsaasPayment>
+  cancelPayment(paymentId: string): Promise<void>
+  cancelInstallment(installmentId: string): Promise<void>
+  checkAccess(): Promise<void>
+  createWebhook(input: { url: string; email: string; authToken: string }): Promise<{ id: string }>
+  deleteWebhook(id: string): Promise<void>
+  getWebhook(id: string): Promise<{ enabled: boolean; interrupted: boolean } | null>
+  reactivateWebhook(id: string): Promise<void>
 }
+
+export interface AsaasCreatePaymentInput {
+  customer: string
+  billingType: 'PIX' | 'CREDIT_CARD'
+  dueDate: string
+  description: string
+  externalReference: string
+  value?: number
+  installmentCount?: number
+  totalValue?: number
+}
+
+export const ASAAS_WEBHOOK_EVENTS = [
+  'PAYMENT_CREATED',
+  'PAYMENT_UPDATED',
+  'PAYMENT_CONFIRMED',
+  'PAYMENT_RECEIVED',
+  'PAYMENT_OVERDUE',
+  'PAYMENT_DELETED',
+  'PAYMENT_RESTORED',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+  'PAYMENT_CHARGEBACK_DISPUTE',
+] as const
 
 export interface AsaasSubscriptionSummary {
   id: string
@@ -133,6 +169,93 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
         offset += data.length
       }
       return all
+    },
+    async createPayment(input) {
+      const { value, installmentCount, totalValue, ...rest } = input
+      const body =
+        installmentCount !== undefined && installmentCount > 1
+          ? { ...rest, installmentCount, totalValue }
+          : { ...rest, value }
+      const res = await request<{ id?: string; installment?: string | null; invoiceUrl?: string | null } | null>(
+        'POST',
+        '/payments',
+        body,
+      )
+      const { id } = requireId(res)
+      return { id, installment: res?.installment ?? null, invoiceUrl: res?.invoiceUrl ?? null }
+    },
+    async getPixQrCode(paymentId) {
+      const r = await request<{ encodedImage?: string; payload?: string; expirationDate?: string } | null>(
+        'GET',
+        `/payments/${encodeURIComponent(paymentId)}/pixQrCode`,
+      )
+      if (!r || !r.encodedImage || !r.payload) {
+        throw new AsaasError(0, ['Resposta do Asaas sem QR Code Pix'])
+      }
+      return { encodedImage: r.encodedImage, payload: r.payload, expirationDate: r.expirationDate ?? '' }
+    },
+    async getPayment(paymentId) {
+      const r = await request<AsaasPayment | null>('GET', `/payments/${encodeURIComponent(paymentId)}`)
+      if (!r) throw new AsaasError(0, ['Resposta do Asaas vazia'])
+      return r
+    },
+    async cancelPayment(paymentId) {
+      await request('DELETE', `/payments/${encodeURIComponent(paymentId)}`)
+    },
+    async cancelInstallment(installmentId) {
+      await request('DELETE', `/installments/${encodeURIComponent(installmentId)}`)
+    },
+    async checkAccess() {
+      try {
+        await request('GET', '/customers?limit=1')
+      } catch (e) {
+        if (e instanceof AsaasError && e.status === 401) {
+          throw new AsaasError(401, ['Chave do Asaas inválida'])
+        }
+        throw e
+      }
+    },
+    async createWebhook(input) {
+      return requireId(
+        await request<{ id?: string } | null>('POST', '/webhooks', {
+          name: 'Serviço Agora - pagamento da OS',
+          url: input.url,
+          email: input.email,
+          authToken: input.authToken,
+          enabled: true,
+          interrupted: false,
+          apiVersion: 3,
+          sendType: 'SEQUENTIALLY',
+          events: [...ASAAS_WEBHOOK_EVENTS],
+        }),
+      )
+    },
+    async deleteWebhook(id) {
+      await request('DELETE', `/webhooks/${encodeURIComponent(id)}`)
+    },
+    async getWebhook(id) {
+      try {
+        const r = await request<{ enabled?: boolean; interrupted?: boolean } | null>(
+          'GET',
+          `/webhooks/${encodeURIComponent(id)}`,
+        )
+        if (!r) return null
+        return { enabled: !!r.enabled, interrupted: !!r.interrupted }
+      } catch (e) {
+        if (e instanceof AsaasError && e.status === 404) return null
+        throw e
+      }
+    },
+    async reactivateWebhook(id) {
+      const path = `/webhooks/${encodeURIComponent(id)}`
+      await request('PUT', path, { enabled: true, interrupted: false })
+      // O removeBackoff tem limite de chamadas e só vale se houver penalização: falha não é fatal.
+      try {
+        await request('POST', `${path}/removeBackoff`)
+      } catch (e) {
+        const status = e instanceof AsaasError ? e.status : 'erro'
+        console.warn(`[Asaas] removeBackoff do webhook ${id} não aplicado (${status})`)
+      }
     },
   }
 }
