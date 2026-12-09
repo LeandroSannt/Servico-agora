@@ -15,6 +15,7 @@ import {
 } from '@/hooks/api'
 import { formatCNPJ } from '@/lib/utils'
 import { formatBillingDate } from '@/lib/billing/banner'
+import { todayInSaoPaulo } from '@/lib/billing/dates'
 import {
   SITUATION_LABELS,
   apiErrorMessage,
@@ -76,11 +77,7 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
   const busy = createMutation.isPending || actionMutation.isPending || cancelMutation.isPending
   const runningAction = actionMutation.isPending ? actionMutation.variables?.data.action : undefined
 
-  const hasSubscription =
-    !!detail &&
-    detail.monthlyValue !== null &&
-    detail.situation !== 'SEM_ASSINATURA' &&
-    detail.situation !== 'CANCELADA'
+  const hasSubscription = !!detail?.hasActiveSubscription
 
   const run = async (fn: () => Promise<unknown>, onDone?: () => void) => {
     setError(null)
@@ -285,20 +282,21 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
                 <Button
                   variant="danger"
                   onClick={handleBlock}
-                  disabled={busy || detail.blocked}
+                  disabled={busy}
                   isLoading={runningAction === 'block'}
                 >
                   Bloquear agora
                 </Button>
               )}
-              {detail.blocked && detail.blockReason !== 'MANUAL' && (
-                <p className="mt-1 text-xs text-gray-600">Bloqueada por atraso; use a liberação de acesso abaixo.</p>
-              )}
             </div>
+            {detail.accessGrantedUntil && (
+              <p className="text-sm text-gray-900">Liberado até {formatBillingDate(detail.accessGrantedUntil)}</p>
+            )}
             <div className="flex items-end gap-2">
               <Input
                 label="Liberar acesso até"
                 type="date"
+                min={todayInSaoPaulo(new Date())}
                 value={grantUntil}
                 onChange={(e) => setGrantUntil(e.target.value)}
                 disabled={busy}
@@ -311,15 +309,17 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
               >
                 Liberar
               </Button>
-              <Button
-                variant="outline"
-                onClick={handleRevoke}
-                disabled={busy}
-                isLoading={runningAction === 'revokeGrant'}
-                className="shrink-0"
-              >
-                Remover liberação
-              </Button>
+              {detail.accessGrantedUntil && (
+                <Button
+                  variant="outline"
+                  onClick={handleRevoke}
+                  disabled={busy}
+                  isLoading={runningAction === 'revokeGrant'}
+                  className="shrink-0"
+                >
+                  Remover liberação
+                </Button>
+              )}
             </div>
           </section>
 

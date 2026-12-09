@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/prisma', () => ({ default: {} }))
 vi.mock('@/lib/asaas/client', () => ({ platformAsaas: () => ({}) }))
 
-import { toBillingInput } from '../service'
+import { toBillingInput, toSubscriptionSummary } from '../service'
 import { billingState } from '../state'
 
 describe('toBillingInput', () => {
@@ -36,5 +36,29 @@ describe('toBillingInput', () => {
     ] }
     expect(toBillingInput(sub).oldestOverdueDueDate).toBeNull()
     expect(billingState(toBillingInput(sub), '2026-12-20', 7)).toMatchObject({ situation: 'EM_DIA', blocked: false })
+  })
+})
+
+describe('toSubscriptionSummary', () => {
+  const company = { id: 'c1', name: 'Empresa', cnpj: '12345678000190', isActive: true }
+  const base = { asaasSubscriptionId: 'sub_1', canceledAt: null, manualBlockedAt: null, accessGrantedUntil: null, invoices: [], monthlyValue: '99.9', dueDay: 10 }
+
+  it('assinatura ativa: hasActiveSubscription true e sem liberação', () => {
+    const s = toSubscriptionSummary(company, base, '2026-12-09', 7)
+    expect(s.hasActiveSubscription).toBe(true)
+    expect(s.accessGrantedUntil).toBeNull()
+  })
+  it('cancelada e bloqueada manualmente: situação BLOQUEADA, mas sem assinatura ativa', () => {
+    const sub = { ...base, asaasSubscriptionId: null, canceledAt: new Date('2026-12-01'), manualBlockedAt: new Date('2026-12-02') }
+    const s = toSubscriptionSummary(company, sub, '2026-12-09', 7)
+    expect(s.situation).toBe('BLOQUEADA')
+    expect(s.hasActiveSubscription).toBe(false)
+  })
+  it('sem linha: sem assinatura ativa', () => {
+    expect(toSubscriptionSummary(company, null, '2026-12-09', 7).hasActiveSubscription).toBe(false)
+  })
+  it('liberação vira YYYY-MM-DD em UTC', () => {
+    const sub = { ...base, accessGrantedUntil: new Date('2026-12-20T00:00:00.000Z') }
+    expect(toSubscriptionSummary(company, sub, '2026-12-09', 7).accessGrantedUntil).toBe('2026-12-20')
   })
 })

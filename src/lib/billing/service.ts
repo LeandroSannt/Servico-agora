@@ -104,6 +104,8 @@ export function toSubscriptionSummary(
     name: company.name,
     cnpj: company.cnpj,
     isActive: company.isActive,
+    hasActiveSubscription: !!sub?.asaasSubscriptionId && sub.canceledAt === null,
+    accessGrantedUntil: sub?.accessGrantedUntil ? dayOf(sub.accessGrantedUntil) : null,
     monthlyValue: sub?.monthlyValue != null ? Math.round(Number(sub.monthlyValue) * 100) / 100 : null,
     dueDay: sub?.dueDay ?? null,
     situation: state.situation,

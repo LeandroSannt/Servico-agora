@@ -35,6 +35,8 @@ export interface SubscriptionSummary {
   name: string
   cnpj: string
   isActive: boolean
+  hasActiveSubscription: boolean
+  accessGrantedUntil: string | null // 'YYYY-MM-DD'
   monthlyValue: number | null
   dueDay: number | null
   situation: BillingSituation
