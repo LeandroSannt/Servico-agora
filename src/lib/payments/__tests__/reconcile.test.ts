@@ -2,25 +2,31 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const m = vi.hoisted(() => ({
   payFindFirst: vi.fn(),
-  payUpdate: vi.fn(),
+  payUpdateMany: vi.fn(),
   orderFind: vi.fn(),
   markOrderPaid: vi.fn(),
   companyAsaasClient: vi.fn(),
   paymentBlockState: vi.fn(),
+  cancelOpenCharge: vi.fn(),
   getPayment: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   default: {
-    orderPayment: { findFirst: m.payFindFirst, update: m.payUpdate },
+    orderPayment: { findFirst: m.payFindFirst, updateMany: m.payUpdateMany },
     serviceOrder: { findUnique: m.orderFind },
   },
 }))
 vi.mock('@/lib/orders/mark-paid', () => ({ markOrderPaid: m.markOrderPaid }))
 vi.mock('@/lib/payments/gateway', () => ({ companyAsaasClient: m.companyAsaasClient }))
-vi.mock('@/lib/payments/order-charge', () => ({ paymentBlockState: m.paymentBlockState }))
+vi.mock('@/lib/payments/order-charge', async (orig) => ({
+  ...(await orig<typeof import('@/lib/payments/order-charge')>()),
+  paymentBlockState: m.paymentBlockState,
+  cancelOpenCharge: m.cancelOpenCharge,
+}))
 
 import { orderPaymentDecision, reconcileOrderPayment, syncOrderCharge } from '../reconcile'
+import { AsaasError } from '@/lib/asaas/types'
 
 const pending = { status: 'PENDING' as const, value: 80 }
 const finished = { status: 'FINISHED' as const, totalAmount: 80, paidByOther: false }
@@ -70,6 +76,7 @@ function row(over: Record<string, unknown> = {}) {
     companyId: 'c1',
     orderId: 'o1',
     status: 'PENDING',
+    value: 80,
     installmentCount: 1,
     openForOrderId: 'o1',
     alert: null,
@@ -80,15 +87,45 @@ function row(over: Record<string, unknown> = {}) {
 }
 const asaasPay = { id: 'pay_1', customer: 'cus', value: 80, dueDate: '2026-12-12', status: 'CONFIRMED', billingType: 'PIX' }
 
+type Row = ReturnType<typeof row>
+type Db = { row: Row; order: { status: string; totalAmount: number } }
+
+// Banco em memória: updateMany respeita o status do where; markOrderPaid baixa só uma vez e
+// desfaz a baixa se o onPaid falhar (como a transação real)
+function fakeDb(rowOver: Record<string, unknown> = {}): Db {
+  const db: Db = { row: row(rowOver), order: { status: 'FINISHED', totalAmount: 80 } }
+  const updateMany = async ({ where, data }: { where: { id: string; status?: string }; data: Record<string, unknown> }) => {
+    if (where.id !== db.row.id || (where.status && where.status !== db.row.status)) return { count: 0 }
+    Object.assign(db.row, data)
+    return { count: 1 }
+  }
+  m.payFindFirst.mockImplementation(async () => ({ ...db.row }))
+  m.orderFind.mockImplementation(async () => ({ ...db.order }))
+  m.payUpdateMany.mockImplementation(updateMany)
+  m.markOrderPaid.mockImplementation(async (_id: string, opts: { onPaid?: (tx: unknown) => Promise<void> }) => {
+    if (db.order.status === 'PAID') return { changed: false }
+    const before = db.order.status
+    db.order.status = 'PAID'
+    try {
+      await opts.onPaid?.({ orderPayment: { updateMany } })
+    } catch (e) {
+      db.order.status = before
+      throw e
+    }
+    return { changed: true }
+  })
+  return db
+}
+
 describe('reconcileOrderPayment', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    m.payFindFirst.mockResolvedValue(row())
-    m.orderFind.mockResolvedValue({ status: 'FINISHED', totalAmount: 80 })
-    m.markOrderPaid.mockResolvedValue({ changed: true })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    m.cancelOpenCharge.mockResolvedValue(undefined)
   })
 
   it('cobrança inexistente ou de outra empresa é ignorada', async () => {
+    fakeDb()
     m.payFindFirst.mockResolvedValueOnce(null)
     expect(await reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', asaasPay)).toBe('ignorado')
     m.payFindFirst.mockResolvedValueOnce(row({ companyId: 'c2' }))
@@ -96,50 +133,102 @@ describe('reconcileOrderPayment', () => {
     expect(m.markOrderPaid).not.toHaveBeenCalled()
   })
 
-  it('baixa a OS por Pix e libera a cobrança aberta', async () => {
+  it('baixa a OS por Pix com a data do Asaas e grava a cobrança na mesma transação', async () => {
+    const db = fakeDb()
     expect(await reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', { ...asaasPay, confirmedDate: '2026-12-09' })).toBe('ok')
-    const data = m.payUpdate.mock.calls[0][0].data
-    expect(data).toMatchObject({ status: 'PAID', openForOrderId: null, alert: null, paidValue: 80 })
-    expect(data.paidAt).toBeInstanceOf(Date)
-    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', { method: 'PIX_ONLINE' })
+    expect(db.row).toMatchObject({ status: 'PAID', openForOrderId: null, alert: null, paidValue: 80 })
+    expect(db.row.paidAt).toEqual(new Date('2026-12-09T12:00:00-03:00'))
+    expect(m.markOrderPaid).toHaveBeenCalledWith(
+      'o1',
+      expect.objectContaining({ method: 'PIX_ONLINE', now: new Date('2026-12-09T12:00:00-03:00'), onPaid: expect.any(Function) })
+    )
+    // A cobrança era a aberta: não há outra para cancelar
+    expect(m.cancelOpenCharge).not.toHaveBeenCalled()
   })
 
-  it('cartão parcelado grava o total e usa CARTAO_ONLINE', async () => {
-    m.payFindFirst.mockResolvedValue(row({ installmentCount: 3 }))
+  it('cartão parcelado grava o valor da cobrança inteira e usa CARTAO_ONLINE', async () => {
+    const db = fakeDb({ installmentCount: 3 })
     await reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', { ...asaasPay, value: 26.66, billingType: 'CREDIT_CARD', installment: 'ins_1' })
-    expect(m.payUpdate.mock.calls[0][0].data.paidValue).toBe(79.98)
-    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', { method: 'CARTAO_ONLINE' })
+    expect(db.row).toMatchObject({ status: 'PAID', paidValue: 80, alert: null })
+    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', expect.objectContaining({ method: 'CARTAO_ONLINE' }))
   })
 
   it('OS paga por outro meio: DUPLICATE sem baixa', async () => {
-    m.orderFind.mockResolvedValue({ status: 'PAID', totalAmount: 80 })
+    const db = fakeDb()
+    db.order.status = 'PAID'
     await reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', asaasPay)
-    expect(m.payUpdate.mock.calls[0][0].data).toMatchObject({ status: 'DUPLICATE', alert: 'DUPLICIDADE', openForOrderId: null })
+    expect(db.row).toMatchObject({ status: 'DUPLICATE', alert: 'DUPLICIDADE', openForOrderId: null })
     expect(m.markOrderPaid).not.toHaveBeenCalled()
   })
 
   it('cobrança já PAID não faz nada', async () => {
-    m.payFindFirst.mockResolvedValue(row({ status: 'PAID', openForOrderId: null }))
-    m.orderFind.mockResolvedValue({ status: 'PAID', totalAmount: 80 })
+    const db = fakeDb({ status: 'PAID', openForOrderId: null })
+    db.order.status = 'PAID'
     expect(await reconcileOrderPayment('c1', 'PAYMENT_RECEIVED', asaasPay)).toBe('ok')
-    expect(m.payUpdate).not.toHaveBeenCalled()
+    expect(m.payUpdateMany).not.toHaveBeenCalled()
     expect(m.markOrderPaid).not.toHaveBeenCalled()
   })
 
-  it('falha na baixa desfaz a cobrança para o Asaas poder reenviar', async () => {
+  it('falha na baixa deixa a cobrança PENDING para o Asaas poder reenviar', async () => {
+    const db = fakeDb()
     m.markOrderPaid.mockRejectedValue(new Error('boom'))
     await expect(reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', asaasPay)).rejects.toThrow('boom')
-    expect(m.payUpdate).toHaveBeenCalledTimes(2)
-    expect(m.payUpdate.mock.calls[1][0].data).toMatchObject({ status: 'PENDING', openForOrderId: 'o1' })
+    expect(db.row).toMatchObject({ status: 'PENDING', openForOrderId: 'o1' })
+    expect(m.payUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('webhook e sincronização ao mesmo tempo: uma única baixa, sem DUPLICATE', async () => {
+    const db = fakeDb({ asaasPaymentId: 'pay_1' })
+    m.companyAsaasClient.mockResolvedValue({ getPayment: m.getPayment })
+    m.getPayment.mockResolvedValue({ ...asaasPay, status: 'RECEIVED' })
+    m.paymentBlockState.mockResolvedValue({ reason: 'PAGA' })
+
+    // O webhook lê a cobrança PENDING e só lê a OS depois que a sincronização terminou
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const realOrderFind = m.orderFind.getMockImplementation()!
+    m.orderFind.mockImplementationOnce(async (...args: unknown[]) => {
+      await gate
+      return realOrderFind(...args)
+    })
+    const webhook = reconcileOrderPayment('c1', 'PAYMENT_RECEIVED', asaasPay)
+    await syncOrderCharge('o1')
+    release()
+    await webhook
+
+    expect(db.row).toMatchObject({ status: 'PAID', alert: null })
+    const results = await Promise.all(m.markOrderPaid.mock.results.map((r) => r.value))
+    expect(results.filter((r) => r.changed)).toHaveLength(1)
+  })
+
+  it('duas confirmações lendo tudo antes de gravar: a segunda não vira DUPLICATE', async () => {
+    const db = fakeDb()
+    await Promise.all([
+      reconcileOrderPayment('c1', 'PAYMENT_CONFIRMED', asaasPay),
+      reconcileOrderPayment('c1', 'PAYMENT_RECEIVED', asaasPay),
+    ])
+    expect(db.row).toMatchObject({ status: 'PAID', alert: null })
+    expect(db.order.status).toBe('PAID')
+  })
+
+  it('baixa por cobrança antiga (já cancelada) cancela a cobrança que ainda está aberta', async () => {
+    const db = fakeDb({ status: 'CANCELED', openForOrderId: null })
+    await reconcileOrderPayment('c1', 'PAYMENT_RECEIVED', asaasPay)
+    expect(db.row.status).toBe('PAID')
+    expect(m.cancelOpenCharge).toHaveBeenCalledWith('o1')
+  })
+
+  it('falha ao cancelar a cobrança aberta é só logada', async () => {
+    fakeDb({ status: 'CANCELED', openForOrderId: null })
+    m.cancelOpenCharge.mockRejectedValue(new Error('asaas fora'))
+    await expect(reconcileOrderPayment('c1', 'PAYMENT_RECEIVED', asaasPay)).resolves.toBe('ok')
   })
 })
 
 describe('syncOrderCharge', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    m.payFindFirst.mockResolvedValue(row({ asaasPaymentId: 'pay_1' }))
-    m.orderFind.mockResolvedValue({ status: 'FINISHED', totalAmount: 80 })
-    m.markOrderPaid.mockResolvedValue({ changed: true })
+    fakeDb({ asaasPaymentId: 'pay_1' })
     m.companyAsaasClient.mockResolvedValue({ getPayment: m.getPayment })
     m.paymentBlockState.mockResolvedValue({ reason: 'PAGA' })
   })
@@ -148,7 +237,7 @@ describe('syncOrderCharge', () => {
     m.getPayment.mockResolvedValue({ ...asaasPay, status: 'RECEIVED' })
     const st = await syncOrderCharge('o1')
     expect(m.getPayment).toHaveBeenCalledWith('pay_1')
-    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', { method: 'PIX_ONLINE' })
+    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', expect.objectContaining({ method: 'PIX_ONLINE' }))
     expect(st).toEqual({ reason: 'PAGA' })
   })
 
@@ -161,9 +250,15 @@ describe('syncOrderCharge', () => {
 
   it('erro do Asaas só é logado', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    m.getPayment.mockRejectedValue(new Error('down'))
+    m.getPayment.mockRejectedValue(new AsaasError(503, []))
     await expect(syncOrderCharge('o1')).resolves.toEqual({ reason: 'PAGA' })
     expect(m.markOrderPaid).not.toHaveBeenCalled()
+  })
+
+  it('erro que não é do Asaas propaga', async () => {
+    m.getPayment.mockResolvedValue({ ...asaasPay, status: 'RECEIVED' })
+    m.markOrderPaid.mockRejectedValue(new Error('banco fora'))
+    await expect(syncOrderCharge('o1')).rejects.toThrow('banco fora')
   })
 
   it('sem cobrança aberta só devolve o estado', async () => {

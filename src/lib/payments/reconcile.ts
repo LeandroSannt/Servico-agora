@@ -1,9 +1,15 @@
 import type { OrderStatus, OrderPaymentStatus } from '@prisma/client'
 import prisma from '@/lib/prisma'
-import type { AsaasPayment } from '@/lib/asaas/types'
+import { AsaasError, type AsaasPayment } from '@/lib/asaas/types'
 import { markOrderPaid } from '@/lib/orders/mark-paid'
 import { companyAsaasClient } from '@/lib/payments/gateway'
-import { paymentBlockState, type PaymentBlockState } from '@/lib/payments/order-charge'
+import {
+  ASAAS_PAID_STATUSES,
+  cancelOpenCharge,
+  paidAtFrom,
+  paymentBlockState,
+  type PaymentBlockState,
+} from '@/lib/payments/order-charge'
 
 export type PaymentDecision = {
   status: OrderPaymentStatus
@@ -15,7 +21,6 @@ const cents = (n: number) => Math.round(n * 100)
 
 const PAID_EVENTS = ['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']
 const REFUND_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE']
-const ASAAS_PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH']
 
 // Decisão pura sobre a cobrança da OS a partir de um evento do Asaas. null = não muda nada.
 export function orderPaymentDecision(
@@ -46,18 +51,14 @@ export function orderPaymentDecision(
   return null
 }
 
-// Data de confirmação do Asaas (YYYY-MM-DD ou ISO); só data = meio-dia de Brasília
-function paidAtFrom(payment: AsaasPayment, now: Date): Date {
-  const raw = payment.confirmedDate || payment.paymentDate
-  if (!raw) return now
-  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00-03:00` : raw)
-  return Number.isNaN(d.getTime()) ? now : d
-}
+// A cobrança mudou entre a leitura e a gravação (outro webhook ou a sincronização)
+class RowChangedError extends Error {}
 
 export async function reconcileOrderPayment(
   companyId: string,
   event: string,
-  payment: AsaasPayment
+  payment: AsaasPayment,
+  retried = false
 ): Promise<'ignorado' | 'ok'> {
   const row = await prisma.orderPayment.findFirst({
     where: {
@@ -75,8 +76,8 @@ export async function reconcileOrderPayment(
   })
   if (!order) return 'ignorado'
 
-  // Parcelado: o Asaas avisa por parcela; o valor pago é o da cobrança inteira
-  const paidValue = row.installmentCount > 1 ? Math.round(payment.value * row.installmentCount * 100) / 100 : payment.value
+  // Parcelado: o Asaas avisa por parcela, mas a cobrança foi criada com totalValue = valor da linha
+  const paidValue = row.installmentCount > 1 ? Number(row.value) : payment.value
   const decision = orderPaymentDecision(
     event,
     { status: row.status, value: Number(row.value) },
@@ -85,34 +86,45 @@ export async function reconcileOrderPayment(
   )
   if (!decision) return 'ok'
 
-  const now = new Date()
-  const becamePaid = decision.status === 'PAID'
-  await prisma.orderPayment.update({
-    where: { id: row.id },
-    data: {
-      status: decision.status,
-      alert: decision.alert,
-      openForOrderId: null,
-      ...(becamePaid ? { paidValue, paidAt: paidAtFrom(payment, now) } : {}),
-    },
-  })
+  // Relê tudo uma única vez quando outro processo mudou a cobrança ou a OS no meio do caminho
+  const again = () => (retried ? Promise.resolve<'ok'>('ok') : reconcileOrderPayment(companyId, event, payment, true))
 
-  if (decision.markPaid) {
+  if (!decision.markPaid) {
+    const res = await prisma.orderPayment.updateMany({
+      where: { id: row.id, status: row.status },
+      data: { status: decision.status, alert: decision.alert, openForOrderId: null },
+    })
+    return res.count === 0 ? again() : 'ok'
+  }
+
+  // A cobrança vira PAID na mesma transação da baixa: se a baixa falhar, ela continua como estava
+  const paidAt = paidAtFrom(payment)
+  let result: { changed: boolean }
+  try {
+    result = await markOrderPaid(row.orderId, {
+      method: payment.billingType === 'PIX' ? 'PIX_ONLINE' : 'CARTAO_ONLINE',
+      now: paidAt,
+      onPaid: async (tx) => {
+        const res = await tx.orderPayment.updateMany({
+          where: { id: row.id, status: row.status },
+          data: { status: 'PAID', alert: decision.alert, openForOrderId: null, paidValue, paidAt },
+        })
+        if (res.count === 0) throw new RowChangedError()
+      },
+    })
+  } catch (e) {
+    if (e instanceof RowChangedError) return again()
+    throw e
+  }
+  // A OS já foi baixada por outro (manual ou outro evento): decide de novo com o estado atual
+  if (!result.changed) return again()
+
+  // Baixa por uma cobrança que não era a aberta (ex.: antiga, já cancelada): fecha a que ficou aberta
+  if (row.openForOrderId !== row.orderId) {
     try {
-      await markOrderPaid(row.orderId, { method: payment.billingType === 'PIX' ? 'PIX_ONLINE' : 'CARTAO_ONLINE' })
+      await cancelOpenCharge(row.orderId)
     } catch (e) {
-      // Desfaz para o reenvio do Asaas conseguir baixar a OS
-      await prisma.orderPayment.update({
-        where: { id: row.id },
-        data: {
-          status: row.status,
-          alert: row.alert,
-          openForOrderId: row.openForOrderId,
-          paidValue: row.paidValue,
-          paidAt: row.paidAt,
-        },
-      })
-      throw e
+      console.error(`[reconcile] falha ao cancelar cobrança aberta da OS ${row.orderId}`, e instanceof Error ? e.message : e)
     }
   }
   return 'ok'
@@ -132,8 +144,9 @@ export async function syncOrderCharge(orderId: string): Promise<PaymentBlockStat
       }
     }
   } catch (e) {
-    const status = (e as { status?: unknown } | null)?.status
-    console.error(`[reconcile] falha ao conferir cobrança no Asaas (OS ${orderId}, status ${typeof status === 'number' ? status : 'desconhecido'})`)
+    // Só a falha do Asaas é engolida: erro de banco ou da baixa precisa aparecer
+    if (!(e instanceof AsaasError)) throw e
+    console.error(`[reconcile] falha ao conferir cobrança no Asaas (OS ${orderId}, status ${e.status})`)
   }
   return paymentBlockState(orderId)
 }

@@ -77,6 +77,29 @@ describe('markOrderPaid', () => {
     expect(mocks.sendPaid).not.toHaveBeenCalled()
   })
 
+  it('onPaid roda dentro da transação depois da baixa', async () => {
+    mocks.findUnique.mockResolvedValue(order('FINISHED'))
+    const onPaid = vi.fn().mockResolvedValue(undefined)
+    await markOrderPaid('o1', { method: 'PIX_ONLINE', onPaid })
+    expect(onPaid).toHaveBeenCalledTimes(1)
+    expect(onPaid.mock.calls[0][0]).toHaveProperty('serviceOrder')
+    expect(onPaid.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.updateMany.mock.invocationCallOrder[0])
+  })
+
+  it('onPaid não roda quando outra baixa ganhou; erro nele derruba a baixa sem recibo', async () => {
+    mocks.findUnique.mockResolvedValue(order('FINISHED'))
+    mocks.updateMany.mockResolvedValue({ count: 0 })
+    const onPaid = vi.fn()
+    await markOrderPaid('o1', { method: 'PIX_ONLINE', onPaid })
+    expect(onPaid).not.toHaveBeenCalled()
+
+    mocks.updateMany.mockResolvedValue({ count: 1 })
+    await expect(
+      markOrderPaid('o1', { method: 'PIX_ONLINE', onPaid: vi.fn().mockRejectedValue(new Error('linha mudou')) })
+    ).rejects.toThrow('linha mudou')
+    expect(mocks.sendPaid).not.toHaveBeenCalled()
+  })
+
   it('OS em andamento sem completion: usa o km sugerido na sincronização', async () => {
     mocks.findUnique.mockResolvedValue(order('IN_PROGRESS'))
     mocks.loadKm.mockResolvedValue([

@@ -24,22 +24,34 @@ vi.mock('@/lib/prisma', () => ({
     orderPayment: {
       findFirst: async ({ where }: { where: { OR: Array<Record<string, string>> } }) =>
         db.payments.find((p) => where.OR.some((c) => Object.entries(c).every(([k, v]) => p[k] === v))) ?? null,
-      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        Object.assign(db.payments.find((p) => p.id === where.id)!, data)
+      updateMany: async ({ where, data }: { where: { id: string; status?: string }; data: Record<string, unknown> }) => {
+        const row = db.payments.find((p) => p.id === where.id && (!where.status || p.status === where.status))
+        if (!row) return { count: 0 }
+        Object.assign(row, data)
+        return { count: 1 }
       },
     },
     serviceOrder: { findUnique: async () => db.order },
   },
 }))
 vi.mock('@/lib/payments/gateway', () => ({ companyWebhookToken: db.companyWebhookToken, companyAsaasClient: vi.fn() }))
-vi.mock('@/lib/payments/order-charge', () => ({ paymentBlockState: vi.fn() }))
-vi.mock('@/lib/orders/mark-paid', () => ({
-  markOrderPaid: async (...a: unknown[]) => {
-    db.markOrderPaid(...a)
-    db.order.status = 'PAID'
-    return { changed: true }
-  },
+vi.mock('@/lib/payments/order-charge', async (orig) => ({
+  ...(await orig<typeof import('@/lib/payments/order-charge')>()),
+  paymentBlockState: vi.fn(),
+  cancelOpenCharge: vi.fn(),
 }))
+vi.mock('@/lib/orders/mark-paid', async () => {
+  const prisma = (await import('@/lib/prisma')).default
+  return {
+    markOrderPaid: async (id: string, opts: { method: string; onPaid?: (tx: unknown) => Promise<void> }) => {
+      db.markOrderPaid(id, { method: opts.method })
+      if (db.order.status === 'PAID') return { changed: false }
+      await opts.onPaid?.(prisma)
+      db.order.status = 'PAID'
+      return { changed: true }
+    },
+  }
+})
 
 import { POST } from '../[companyId]/route'
 

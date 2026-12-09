@@ -9,12 +9,14 @@ const m = vi.hoisted(() => ({
   clientUpdate: vi.fn(),
   loadGatewayView: vi.fn(),
   companyAsaasClient: vi.fn(),
+  markOrderPaid: vi.fn(),
   asaas: {
     createCustomer: vi.fn(),
     createPayment: vi.fn(),
     getPixQrCode: vi.fn(),
     cancelPayment: vi.fn(),
     cancelInstallment: vi.fn(),
+    getPayment: vi.fn(),
   },
 }))
 
@@ -29,6 +31,7 @@ vi.mock('@/lib/payments/gateway', () => ({
   loadGatewayView: m.loadGatewayView,
   companyAsaasClient: m.companyAsaasClient,
 }))
+vi.mock('@/lib/orders/mark-paid', () => ({ markOrderPaid: m.markOrderPaid }))
 
 import {
   paymentBlockState,
@@ -71,7 +74,7 @@ function pay(over: Record<string, unknown> = {}) {
     invoiceUrl: 'https://asaas/i/1',
     pixPayload: 'PAYLOAD',
     pixImage: 'IMG',
-    pixExpiresAt: new Date('2026-12-12T23:59:59Z'),
+    pixExpiresAt: new Date('2099-12-31T23:59:59Z'),
     paidAt: null,
     alert: null,
     ...over,
@@ -131,6 +134,15 @@ describe('paymentBlockState', () => {
     expect(s.needsDocument).toBe(true)
     expect(s.maxInstallments).toBe(3)
     expect(s.charge?.pixPayload).toBe('PAYLOAD')
+  })
+
+  it('OS reaberta com cobrança já paga: PAGA com os dados da cobrança', async () => {
+    const paidAt = new Date('2026-12-08T15:00:00Z')
+    m.payFindMany.mockResolvedValue([pay({ status: 'PAID', openForOrderId: null, method: 'CREDIT_CARD', paidAt })])
+    const s = await paymentBlockState('o1')
+    expect(s.available).toBe(false)
+    expect(s.reason).toBe('PAGA')
+    expect(s.paid).toEqual({ paidAt: paidAt.toISOString(), method: 'CARTAO_ONLINE' })
   })
 
   it('total mudou: cancela a cobrança aberta e devolve charge null', async () => {
@@ -235,6 +247,41 @@ describe('createOrderCharge', () => {
     expect(v.installmentValue).toBe(26.66)
   })
 
+  it('OS com cobrança já paga (reaberta) não gera outra: INDISPONIVEL', async () => {
+    m.payFindMany.mockResolvedValue([pay({ status: 'PAID', openForOrderId: null, paidAt: new Date() })])
+    const err = await createOrderCharge('o1', { method: 'PIX' }).catch((e) => e)
+    expect(err.code).toBe('INDISPONIVEL')
+    expect(m.asaas.createPayment).not.toHaveBeenCalled()
+  })
+
+  it('Pix aberto já expirado não é reaproveitado: fecha e gera outro', async () => {
+    m.payFindMany.mockResolvedValue([pay({ pixExpiresAt: new Date(Date.now() - 60_000) })])
+    const v = await createOrderCharge('o1', { method: 'PIX' })
+    expect(m.asaas.cancelPayment).toHaveBeenCalledWith('pay_1')
+    expect(m.payUpdate).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { status: 'CANCELED', openForOrderId: null } })
+    expect(m.asaas.createPayment).toHaveBeenCalledTimes(1)
+    expect(v.id).toBe('p_new')
+  })
+
+  it('troca de forma com a cobrança antiga já paga no Asaas: baixa a OS por ela e não cria outra', async () => {
+    m.payFindMany.mockResolvedValue([pay()])
+    m.asaas.cancelPayment.mockRejectedValue(Object.assign(new Error('x'), { status: 400 }))
+    m.asaas.getPayment.mockResolvedValue({ id: 'pay_1', value: 80, status: 'RECEIVED', billingType: 'PIX', confirmedDate: '2026-12-09' })
+    const tx = { orderPayment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } }
+    m.markOrderPaid.mockImplementation(async (_id: string, opts: { onPaid: (t: unknown) => Promise<void> }) => {
+      await opts.onPaid(tx)
+      return { changed: true }
+    })
+    const err = await createOrderCharge('o1', { method: 'CREDIT_CARD', installments: 2 }).catch((e) => e)
+    expect(err.code).toBe('INDISPONIVEL')
+    expect(m.markOrderPaid).toHaveBeenCalledWith('o1', expect.objectContaining({ method: 'PIX_ONLINE' }))
+    expect(tx.orderPayment.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: 'p1', status: 'PENDING' },
+      data: { status: 'PAID', openForOrderId: null, paidValue: 80, alert: null },
+    })
+    expect(m.asaas.createPayment).not.toHaveBeenCalled()
+  })
+
   it('parcelas acima do máximo: PARCELAS_INVALIDAS', async () => {
     const err = await createOrderCharge('o1', { method: 'CREDIT_CARD', installments: 5 }).catch((e) => e)
     expect(err.code).toBe('PARCELAS_INVALIDAS')
@@ -262,6 +309,34 @@ describe('cancelOpenCharge', () => {
     m.asaas.cancelPayment.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }))
     await expect(cancelOpenCharge('o1')).resolves.toBeUndefined()
     expect(m.payUpdate).toHaveBeenCalled()
+  })
+
+  it('baixa manual com a cobrança já paga no Asaas: grava a cobrança como PAID sem baixar de novo', async () => {
+    m.payFindFirst.mockResolvedValue(pay())
+    m.orderFind.mockResolvedValue(order({ status: 'PAID', paidAt: new Date(), paymentMethod: 'MANUAL' }))
+    m.asaas.cancelPayment.mockRejectedValue(Object.assign(new Error('x'), { status: 400 }))
+    m.asaas.getPayment.mockResolvedValue({ id: 'pay_1', value: 80, status: 'CONFIRMED', billingType: 'PIX', confirmedDate: '2026-12-09' })
+    await cancelOpenCharge('o1')
+    expect(m.asaas.getPayment).toHaveBeenCalledWith('pay_1')
+    expect(m.payUpdate).toHaveBeenCalledWith({
+      where: { id: 'p1' },
+      data: {
+        status: 'PAID',
+        openForOrderId: null,
+        paidValue: 80,
+        paidAt: new Date('2026-12-09T12:00:00-03:00'),
+        alert: null,
+      },
+    })
+    expect(m.markOrderPaid).not.toHaveBeenCalled()
+  })
+
+  it('cancelamento falhou e a cobrança não foi paga: cancela local', async () => {
+    m.payFindFirst.mockResolvedValue(pay())
+    m.asaas.cancelPayment.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }))
+    m.asaas.getPayment.mockResolvedValue({ id: 'pay_1', value: 80, status: 'PENDING', billingType: 'PIX' })
+    await cancelOpenCharge('o1')
+    expect(m.payUpdate).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { status: 'CANCELED', openForOrderId: null } })
   })
 
   it('sem cobrança aberta não faz nada', async () => {

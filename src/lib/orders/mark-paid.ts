@@ -1,4 +1,4 @@
-import type { ServiceOrderPaymentMethod } from '@prisma/client'
+import type { Prisma, ServiceOrderPaymentMethod } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { sendOrderPaidWhatsApp } from '@/lib/whatsapp'
 import { loadOrderEquipmentKm, syncOrderMaintenance } from '@/lib/strava/order-maintenance'
@@ -14,6 +14,9 @@ export interface MarkPaidOptions {
   now?: Date
   // Km confirmado no balcão e recomendações (só o PATCH manual envia); o km vale sobre o sugerido
   completion?: MarkPaidCompletion
+  // Roda na mesma transação logo depois da baixa (ex.: a cobrança do gateway vira PAID junto);
+  // se lançar erro, a baixa inteira é desfeita
+  onPaid?: (tx: Prisma.TransactionClient) => Promise<void>
 }
 
 const isDone = (status: string) => status === 'FINISHED' || status === 'PAID'
@@ -51,6 +54,7 @@ export async function markOrderPaid(orderId: string, opts: MarkPaidOptions): Pro
       },
     })
     if (res.count === 0) return false
+    if (opts.onPaid) await opts.onPaid(tx)
     if (isCompleting) await syncOrderMaintenance(tx, orderId, kmByEquipment, opts.completion?.recommendations)
     return true
   })

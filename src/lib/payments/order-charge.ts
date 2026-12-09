@@ -3,7 +3,9 @@ import prisma from '@/lib/prisma'
 import { isValidCpfCnpj, onlyDigits } from '@/lib/validations/document'
 import { companyAsaasClient, loadGatewayView } from '@/lib/payments/gateway'
 import type { AsaasClient } from '@/lib/asaas/client'
+import type { AsaasPayment } from '@/lib/asaas/types'
 import { installmentValue } from '@/lib/payments/labels'
+import { markOrderPaid } from '@/lib/orders/mark-paid'
 
 export type ChargeView = {
   id: string
@@ -86,6 +88,16 @@ function toChargeView(p: OrderPayment): ChargeView {
   }
 }
 
+export const ASAAS_PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH']
+
+// Data de confirmação do Asaas (YYYY-MM-DD ou ISO); só data = meio-dia de Brasília
+export function paidAtFrom(payment: AsaasPayment, now: Date = new Date()): Date {
+  const raw = payment.confirmedDate || payment.paymentDate
+  if (!raw) return now
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00-03:00` : raw)
+  return Number.isNaN(d.getTime()) ? now : d
+}
+
 // O Asaas devolve a validade do Pix como "YYYY-MM-DD HH:mm:ss" (horário de Brasília)
 function parseExpiration(s: string | null | undefined): Date | null {
   if (!s) return null
@@ -94,8 +106,45 @@ function parseExpiration(s: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-// Cancela no Asaas (falha só logada) e fecha a cobrança local, liberando a OS para outra
-async function closeCharge(p: OrderPayment, client?: AsaasClient | null) {
+const onlineMethod = (billingType: string | undefined): ServiceOrderPaymentMethod =>
+  billingType === 'PIX' ? 'PIX_ONLINE' : 'CARTAO_ONLINE'
+
+// O cancelamento falhou: confere se é porque a cobrança já foi paga
+async function paidInAsaas(asaas: AsaasClient, p: OrderPayment): Promise<AsaasPayment | null> {
+  if (!p.asaasPaymentId) return null
+  try {
+    const payment = await asaas.getPayment(p.asaasPaymentId)
+    return payment && ASAAS_PAID_STATUSES.includes(payment.status) ? payment : null
+  } catch (e) {
+    console.error(`[order-charge] falha ao consultar cobrança no Asaas (OS ${p.orderId}, status ${errStatus(e)})`)
+    return null
+  }
+}
+
+// Cobrança paga no Asaas nunca vira CANCELED. OS já paga (ex.: baixa manual): só registra o
+// pagamento, sem baixar de novo. OS ainda aberta: baixa por ela, na mesma transação.
+async function recordPaidCharge(p: OrderPayment, payment: AsaasPayment) {
+  const paidValue = p.installmentCount > 1 ? Number(p.value) : payment.value
+  const paidAt = paidAtFrom(payment)
+  const paidData = { status: 'PAID' as const, openForOrderId: null, paidValue, paidAt }
+  const order = await prisma.serviceOrder.findUnique({ where: { id: p.orderId }, select: { status: true, totalAmount: true } })
+  if (order && order.status !== 'PAID') {
+    const alert = cents(paidValue) !== cents(Number(order.totalAmount)) ? 'VALOR_DIFERENTE' : null
+    const { changed } = await markOrderPaid(p.orderId, {
+      method: onlineMethod(payment.billingType),
+      now: paidAt,
+      onPaid: async (tx) => {
+        await tx.orderPayment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { ...paidData, alert } })
+      },
+    })
+    if (changed) return
+  }
+  await prisma.orderPayment.update({ where: { id: p.id }, data: { ...paidData, alert: null } })
+}
+
+// Cancela no Asaas e fecha a cobrança local, liberando a OS para outra. Se o Asaas recusar o
+// cancelamento porque a cobrança já foi paga, grava o pagamento. Devolve true nesse caso.
+async function closeCharge(p: OrderPayment, client?: AsaasClient | null): Promise<boolean> {
   const asaas = client === undefined ? await companyAsaasClient(p.companyId).catch(() => null) : client
   if (asaas) {
     try {
@@ -103,13 +152,67 @@ async function closeCharge(p: OrderPayment, client?: AsaasClient | null) {
       else if (p.asaasPaymentId) await asaas.cancelPayment(p.asaasPaymentId)
     } catch (e) {
       console.error(`[order-charge] falha ao cancelar cobrança no Asaas (OS ${p.orderId}, status ${errStatus(e)})`)
+      const paid = await paidInAsaas(asaas, p)
+      if (paid) {
+        await recordPaidCharge(p, paid)
+        return true
+      }
     }
   }
   await prisma.orderPayment.update({ where: { id: p.id }, data: { status: 'CANCELED', openForOrderId: null } })
+  return false
 }
 
-async function loadState(orderId: string) {
-  const order = await prisma.serviceOrder.findUnique({
+async function loadState(orderId: string, reloaded = false): Promise<{
+  order: NonNullable<Awaited<ReturnType<typeof findOrder>>>
+  state: PaymentBlockState
+  open: OrderPayment | null
+}> {
+  const order = await findOrder(orderId)
+  if (!order) throw UNAVAILABLE()
+
+  const total = Number(order.totalAmount)
+  const payments = await prisma.orderPayment.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } })
+  const alerts = payments.map((p) => p.alert).filter((a): a is string => !!a)
+  let open = payments.find((p) => p.openForOrderId === orderId && p.status === 'PENDING') ?? null
+
+  // O valor da OS mudou depois da cobrança: ela não vale mais
+  if (open && order.status !== 'PAID' && cents(Number(open.value)) !== cents(total)) {
+    // Já estava paga no Asaas: a OS foi baixada por ela, recalcula com o estado novo
+    if ((await closeCharge(open)) && !reloaded) return loadState(orderId, true)
+    open = null
+  }
+
+  // Cobrança já paga (ex.: OS reaberta depois do pagamento online): não cobra de novo
+  const paidCharge = payments.find((p) => p.status === 'PAID') ?? null
+
+  const gateway = await loadGatewayView(order.store.companyId)
+  let reason: PaymentBlockState['reason'] = null
+  if (order.status === 'PAID' || paidCharge) reason = 'PAGA'
+  else if (order.status !== 'FINISHED') reason = 'NAO_FINALIZADA'
+  else if (order.isVipOrder) reason = 'VIP'
+  else if (!(total > 0)) reason = 'SEM_VALOR'
+  else if (gateway.status !== 'ATIVO') reason = 'GATEWAY_INATIVO'
+
+  let paid: PaymentBlockState['paid'] = null
+  if (order.status === 'PAID' && order.paidAt) paid = { paidAt: order.paidAt.toISOString(), method: order.paymentMethod }
+  else if (paidCharge?.paidAt) paid = { paidAt: paidCharge.paidAt.toISOString(), method: onlineMethod(paidCharge.method) }
+
+  const state: PaymentBlockState = {
+    available: reason === null,
+    reason,
+    total,
+    maxInstallments: gateway.maxInstallments,
+    needsDocument: !isValidCpfCnpj(order.client.document ?? ''),
+    charge: open ? toChargeView(open) : null,
+    paid,
+    alerts,
+  }
+  return { order, state, open }
+}
+
+function findOrder(orderId: string) {
+  return prisma.serviceOrder.findUnique({
     where: { id: orderId },
     select: {
       id: true,
@@ -123,38 +226,6 @@ async function loadState(orderId: string) {
       client: { select: { id: true, name: true, document: true, asaasCustomerId: true } },
     },
   })
-  if (!order) throw UNAVAILABLE()
-
-  const total = Number(order.totalAmount)
-  const payments = await prisma.orderPayment.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } })
-  const alerts = payments.map((p) => p.alert).filter((a): a is string => !!a)
-  let open = payments.find((p) => p.openForOrderId === orderId && p.status === 'PENDING') ?? null
-
-  // O valor da OS mudou depois da cobrança: ela não vale mais
-  if (open && order.status !== 'PAID' && cents(Number(open.value)) !== cents(total)) {
-    await closeCharge(open)
-    open = null
-  }
-
-  const gateway = await loadGatewayView(order.store.companyId)
-  let reason: PaymentBlockState['reason'] = null
-  if (order.status === 'PAID') reason = 'PAGA'
-  else if (order.status !== 'FINISHED') reason = 'NAO_FINALIZADA'
-  else if (order.isVipOrder) reason = 'VIP'
-  else if (!(total > 0)) reason = 'SEM_VALOR'
-  else if (gateway.status !== 'ATIVO') reason = 'GATEWAY_INATIVO'
-
-  const state: PaymentBlockState = {
-    available: reason === null,
-    reason,
-    total,
-    maxInstallments: gateway.maxInstallments,
-    needsDocument: !isValidCpfCnpj(order.client.document ?? ''),
-    charge: open ? toChargeView(open) : null,
-    paid: order.status === 'PAID' && order.paidAt ? { paidAt: order.paidAt.toISOString(), method: order.paymentMethod } : null,
-    alerts,
-  }
-  return { order, state, open }
 }
 
 export async function paymentBlockState(orderId: string): Promise<PaymentBlockState> {
@@ -182,12 +253,15 @@ export async function createOrderCharge(
   const document = state.needsDocument ? input.document ?? '' : storedDocument!
   if (!isValidCpfCnpj(document)) throw new ChargeError('DOCUMENTO_INVALIDO', 'CPF ou CNPJ inválido')
 
-  if (open && open.method === input.method && open.installmentCount === installments) return toChargeView(open)
+  // Mesma forma e parcelas: devolve a aberta, menos Pix vencido (aí gera outro)
+  const pixExpired = open?.method === 'PIX' && !!open.pixExpiresAt && open.pixExpiresAt.getTime() < Date.now()
+  if (open && open.method === input.method && open.installmentCount === installments && !pixExpired) return toChargeView(open)
 
   const asaas = await companyAsaasClient(order.store.companyId)
   if (!asaas) throw UNAVAILABLE()
 
-  if (open) await closeCharge(open, asaas)
+  // A antiga já tinha sido paga: a OS foi baixada por ela, não cria outra
+  if (open && (await closeCharge(open, asaas))) throw UNAVAILABLE()
 
   // Cliente no Asaas: criado uma vez; o documento só é gravado se o cadastro não tinha um
   const digits = onlyDigits(document)
