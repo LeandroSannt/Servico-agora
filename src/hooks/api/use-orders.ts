@@ -194,13 +194,16 @@ export interface OrderPickupChange {
   newPickupAt: string
   reason: string | null
   createdAt: string
-  changedBy: { id: string; name: string }
+  changedBy: { id: string; name: string } | null
 }
 
 /** Previsão de retirada e histórico de alterações da OS. */
 export function useOrderPickup(orderId: string) {
   return useQuery<{ pickupAt: string | null; changes: OrderPickupChange[] }>({
     queryKey: ['order-pickup', orderId],
+    // Sempre relê ao abrir o detalhe: um "sem previsão" em cache esconderia o campo de motivo
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: async () => {
       const { data } = await axios.get(`/api/orders/${orderId}/pickup`)
       return data

@@ -263,8 +263,9 @@ model OrderPickupChange {
 
   orderId     String       @map("order_id")
   order       ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  changedById String       @map("changed_by_id")
-  changedBy   User         @relation("OrderPickupChanger", fields: [changedById], references: [id], onDelete: Cascade)
+  // Usuário removido não apaga o histórico: a alteração fica sem autor
+  changedById String?      @map("changed_by_id")
+  changedBy   User?        @relation("OrderPickupChanger", fields: [changedById], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@map("order_pickup_changes")

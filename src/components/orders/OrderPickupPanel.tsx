@@ -126,7 +126,7 @@ export default function OrderPickupPanel({ orderId, status, pickupAt, onChanged 
                 </p>
                 {c.reason && <p className="text-gray-700">Motivo: {c.reason}</p>}
                 <p className="text-xs text-gray-500">
-                  por {c.changedBy.name} em {formatPickup(c.createdAt)}
+                  por {c.changedBy?.name ?? 'usuário removido'} em {formatPickup(c.createdAt)}
                 </p>
               </li>
             ))}
