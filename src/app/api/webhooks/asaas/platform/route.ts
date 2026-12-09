@@ -21,11 +21,17 @@ export async function POST(request: NextRequest) {
   try {
     payload = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Corpo inválido' }, { status: 400 })
+    return NextResponse.json({ ignored: true })
   }
 
   const payment = payload?.payment
-  if (!payload?.id || !payload.event || !payment?.subscription) {
+  if (
+    !payload?.id ||
+    !payload.event ||
+    !payment?.subscription ||
+    typeof payment.dueDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(payment.dueDate)
+  ) {
     return NextResponse.json({ ignored: true })
   }
 
@@ -38,14 +44,12 @@ export async function POST(request: NextRequest) {
 
     const now = new Date()
     const result = await prisma.$transaction(async (tx) => {
-      try {
-        await tx.asaasWebhookEvent.create({
-          data: { id: payload.id, scope: 'platform', event: payload.event },
-        })
-      } catch (e) {
-        if ((e as { code?: string })?.code === 'P2002') return { duplicate: true as const }
-        throw e
-      }
+      // createMany + skipDuplicates: um INSERT que falha abortaria a transação no Postgres
+      const created = await tx.asaasWebhookEvent.createMany({
+        data: [{ id: payload.id, scope: 'platform', event: payload.event }],
+        skipDuplicates: true,
+      })
+      if (created.count === 0) return { duplicate: true as const }
 
       const existing = await tx.subscriptionInvoice.findUnique({
         where: { asaasPaymentId: payment.id },
@@ -58,9 +62,9 @@ export async function POST(request: NextRequest) {
         const invoice = await tx.subscriptionInvoice.update({
           where: { id: existing.id },
           data: {
-            value: payment.value,
-            dueDate,
-            invoiceUrl: payment.invoiceUrl ?? null,
+            ...(change || payload.event === 'PAYMENT_UPDATED'
+              ? { value: payment.value, dueDate, invoiceUrl: payment.invoiceUrl ?? null }
+              : {}),
             ...(change ? { status: change.status, paidAt: change.paidAt } : {}),
           },
           select: { id: true, status: true },

@@ -24,6 +24,11 @@ describe('invoiceChange', () => {
     expect(invoiceChange('PAYMENT_CREATED', p, null, now)).toEqual({ status: 'PENDING', paidAt: null })
     expect(invoiceChange('PAYMENT_OVERDUE', p, null, now)).toEqual({ status: 'OVERDUE', paidAt: null })
   })
+  it('atualização não muda a situação; restaurar e confirmar sobre estados não pagos', () => {
+    expect(invoiceChange('PAYMENT_UPDATED', p, 'PENDING', now)).toBeNull()
+    expect(invoiceChange('PAYMENT_RESTORED', p, 'CANCELED', now)).toEqual({ status: 'PENDING', paidAt: null })
+    expect(invoiceChange('PAYMENT_CONFIRMED', p, 'REFUNDED', now)).toEqual({ status: 'PAID', paidAt: now })
+  })
   it('evento desconhecido é ignorado', () => {
     expect(invoiceChange('PAYMENT_ANTICIPATED', p, 'PENDING', now)).toBeNull()
   })
