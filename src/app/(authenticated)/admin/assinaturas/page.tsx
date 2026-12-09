@@ -389,7 +389,7 @@ export default function SubscriptionsPage() {
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const { data, isLoading } = useSubscriptions({ search, status, page, limit: PAGE_SIZE })
+  const { data, isLoading, isError, refetch } = useSubscriptions({ search, status, page, limit: PAGE_SIZE })
   const rows = data?.data ?? []
   const pagination = data?.pagination
 
@@ -436,6 +436,15 @@ export default function SubscriptionsPage() {
         <div className="flex items-center justify-center py-12">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
         </div>
+      ) : isError ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <p className="text-sm font-medium text-red-700">Não foi possível carregar as assinaturas.</p>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
       ) : rows.length === 0 ? (
         <Card>
           <CardContent className="p-0">
