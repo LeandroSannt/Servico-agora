@@ -60,4 +60,17 @@ describe('cliente do Asaas', () => {
     expect(r.map((p) => p.id)).toEqual(['a', 'b', 'c'])
     expect(fetchMock.mock.calls[1][0]).toContain('offset=2')
   })
+
+  it('listCustomerSubscriptions consulta por cliente e segue a paginação', async () => {
+    const sub = (id: string) => ({ id, status: 'ACTIVE', value: 1, nextDueDate: '2026-12-10' })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ hasMore: true, data: [sub('a')] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ hasMore: false, data: [sub('b')] }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await createAsaasClient('k', 'sandbox').listCustomerSubscriptions('cus_1')
+    expect(r.map((x) => x.id)).toEqual(['a', 'b'])
+    expect(fetchMock.mock.calls[0][0]).toContain('/subscriptions?customer=cus_1&offset=0')
+    expect(fetchMock.mock.calls[1][0]).toContain('offset=1')
+    expect(fetchMock.mock.calls[0][1].method).toBe('GET')
+  })
 })

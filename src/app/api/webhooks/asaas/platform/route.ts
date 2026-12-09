@@ -28,11 +28,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const subscription = await prisma.companySubscription.findUnique({
+    let subscription = await prisma.companySubscription.findUnique({
       where: { asaasSubscriptionId: payment.subscription },
       select: { id: true },
     })
-    if (!subscription) return NextResponse.json({ ignored: true })
+    if (!subscription) {
+      // Assinatura já cancelada: cobranças antigas ainda atualizam o histórico (sem efeito no bloqueio)
+      const known = await prisma.subscriptionInvoice.findUnique({
+        where: { asaasPaymentId: payment.id },
+        select: { subscriptionId: true },
+      })
+      if (!known) return NextResponse.json({ ignored: true })
+      subscription = { id: known.subscriptionId }
+    }
 
     const now = new Date()
     const result = await prisma.$transaction(async (tx) => {
@@ -55,7 +63,7 @@ export async function POST(request: NextRequest) {
           where: { id: existing.id },
           data: {
             ...(change || payload.event === 'PAYMENT_UPDATED'
-              ? { value: payment.value, dueDate, invoiceUrl: payment.invoiceUrl ?? null }
+              ? { asaasSubscriptionId: payment.subscription, value: payment.value, dueDate, invoiceUrl: payment.invoiceUrl ?? null }
               : {}),
             ...(change ? { status: change.status, paidAt: change.paidAt } : {}),
           },
@@ -69,6 +77,7 @@ export async function POST(request: NextRequest) {
         data: {
           subscriptionId: subscription.id,
           asaasPaymentId: payment.id,
+          asaasSubscriptionId: payment.subscription,
           value: payment.value,
           dueDate,
           status,

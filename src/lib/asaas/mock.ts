@@ -13,7 +13,7 @@ function mockId(prefix: string) {
 }
 
 // Assinaturas simuladas: permite sincronizar várias vezes sem duplicar cobranças.
-const subscriptions = new Map<string, { value: number; nextDueDate: string }>()
+const subscriptions = new Map<string, { customer: string; value: number; nextDueDate: string }>()
 
 /** Cliente simulado: não faz chamadas de rede, só registra no console. */
 export function mockAsaasClient(): AsaasClient {
@@ -25,7 +25,7 @@ export function mockAsaasClient(): AsaasClient {
     async createSubscription(input) {
       log('createSubscription', input)
       const id = mockId('mock_sub')
-      subscriptions.set(id, { value: input.value, nextDueDate: input.nextDueDate })
+      subscriptions.set(id, { customer: input.customer, value: input.value, nextDueDate: input.nextDueDate })
       return { id }
     },
     async updateSubscriptionValue(id, value) {
@@ -36,6 +36,12 @@ export function mockAsaasClient(): AsaasClient {
     async cancelSubscription(id) {
       log('cancelSubscription', { id })
       subscriptions.delete(id)
+    },
+    async listCustomerSubscriptions(customerId) {
+      log('listCustomerSubscriptions', { customerId })
+      return Array.from(subscriptions.entries())
+        .filter(([, s]) => s.customer === customerId)
+        .map(([id, s]) => ({ id, status: 'ACTIVE', value: s.value, nextDueDate: s.nextDueDate }))
     },
     async listSubscriptionPayments(id) {
       log('listSubscriptionPayments', { id })

@@ -15,6 +15,14 @@ export interface AsaasClient {
   updateSubscriptionValue(id: string, value: number): Promise<void> // envia updatePendingPayments: true
   cancelSubscription(id: string): Promise<void>
   listSubscriptionPayments(id: string): Promise<AsaasPayment[]>
+  listCustomerSubscriptions(customerId: string): Promise<AsaasSubscriptionSummary[]>
+}
+
+export interface AsaasSubscriptionSummary {
+  id: string
+  status: string // ACTIVE, INACTIVE, EXPIRED
+  value: number
+  nextDueDate: string
 }
 
 export function asaasBaseUrl(env: string | undefined): string {
@@ -86,6 +94,24 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
         const page = await request<{ data?: AsaasPayment[]; hasMore?: boolean }>(
           'GET',
           `/subscriptions/${encodeURIComponent(id)}/payments?offset=${offset}&limit=${PAGE_SIZE}`,
+        )
+        const data = page.data ?? []
+        all.push(...data)
+        if (!page.hasMore || data.length === 0) break
+        offset += data.length
+      }
+      return all
+    },
+    async listCustomerSubscriptions(customerId) {
+      const all: AsaasSubscriptionSummary[] = []
+      let offset = 0
+      for (let pages = 0; ; pages++) {
+        if (pages >= MAX_PAGES) {
+          throw new AsaasError(0, [`Listagem de assinaturas excedeu ${MAX_PAGES} páginas`])
+        }
+        const page = await request<{ data?: AsaasSubscriptionSummary[]; hasMore?: boolean }>(
+          'GET',
+          `/subscriptions?customer=${encodeURIComponent(customerId)}&offset=${offset}&limit=${PAGE_SIZE}`,
         )
         const data = page.data ?? []
         all.push(...data)

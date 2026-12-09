@@ -735,6 +735,8 @@ model SubscriptionInvoice {
   subscription   CompanySubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   asaasPaymentId String        @unique @map("asaas_payment_id")
+  // Assinatura do Asaas a que a cobrança pertence; só as da assinatura atual contam para o bloqueio
+  asaasSubscriptionId String?  @map("asaas_subscription_id")
   value          Decimal       @db.Decimal(10, 2)
   dueDate        DateTime      @db.Date @map("due_date")
   status         InvoiceStatus @default(PENDING)

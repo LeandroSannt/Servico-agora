@@ -19,19 +19,28 @@ export class BillingError extends Error {
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10)
 
+/** Só as faturas da assinatura atual contam; as de assinaturas canceladas ficam apenas no histórico. */
+function currentInvoices<T extends { asaasSubscriptionId: string | null }>(sub: {
+  asaasSubscriptionId: string | null
+  invoices: T[]
+}): T[] {
+  if (!sub.asaasSubscriptionId) return []
+  return sub.invoices.filter((i) => i.asaasSubscriptionId === sub.asaasSubscriptionId)
+}
+
 export function toBillingInput(
   sub: {
     asaasSubscriptionId: string | null
     canceledAt: Date | null
     manualBlockedAt: Date | null
     accessGrantedUntil: Date | null
-    invoices: { status: InvoiceStatus; dueDate: Date }[]
+    invoices: { status: InvoiceStatus; dueDate: Date; asaasSubscriptionId: string | null }[]
   } | null
 ): BillingInput {
   if (!sub) {
     return { hasSubscription: false, canceled: false, manualBlocked: false, accessGrantedUntil: null, oldestOverdueDueDate: null }
   }
-  const overdue = sub.invoices
+  const overdue = currentInvoices(sub)
     .filter((i) => i.status === 'OVERDUE')
     .map((i) => dayOf(i.dueDate))
     .sort()
@@ -55,7 +64,8 @@ export async function loadBillingState(
     },
   })
   const state = billingState(toBillingInput(sub), todayInSaoPaulo(now), graceDays())
-  const open = sub?.invoices.find((i) => i.status === 'OVERDUE') ?? sub?.invoices.find((i) => i.status === 'PENDING')
+  const current = sub ? currentInvoices(sub) : []
+  const open = current.find((i) => i.status === 'OVERDUE') ?? current.find((i) => i.status === 'PENDING')
   return {
     ...state,
     openInvoice: open ? { value: Number(open.value), dueDate: dayOf(open.dueDate), invoiceUrl: open.invoiceUrl } : null,
@@ -82,7 +92,7 @@ export function toSubscriptionSummary(
 ) {
   const input = toBillingInput(sub)
   const state = billingState(input, today, grace)
-  const pending = (sub?.invoices ?? [])
+  const pending = (sub ? currentInvoices(sub) : [])
     .filter((i) => i.status === 'PENDING')
     .map((i) => dayOf(i.dueDate))
     .sort()
@@ -110,6 +120,25 @@ async function requireActiveSubscription(companyId: string) {
   return { ...sub, asaasSubscriptionId: sub.asaasSubscriptionId }
 }
 
+type Tx = Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>
+
+/** Serializa as operações da mesma empresa: uma segunda requisição espera e cai na checagem de assinatura ativa. */
+async function withCompanyLock<T>(companyId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`
+      return fn(tx)
+    },
+    { timeout: 30000, maxWait: 10000 }
+  )
+}
+
+function assertNotActive(sub: { asaasSubscriptionId: string | null; canceledAt: Date | null } | null) {
+  if (sub?.asaasSubscriptionId && !sub.canceledAt) {
+    throw new BillingError(409, 'A empresa já tem assinatura ativa')
+  }
+}
+
 export async function createSubscription(
   companyId: string,
   input: { monthlyValue: number; dueDay: number; billingType: 'UNDEFINED' | 'CREDIT_CARD' }
@@ -117,43 +146,53 @@ export async function createSubscription(
   const company = await prisma.company.findUnique({ where: { id: companyId } })
   if (!company) throw new BillingError(404, 'Empresa não encontrada')
 
-  const existing = await prisma.companySubscription.findUnique({ where: { companyId } })
-  if (existing?.asaasSubscriptionId && !existing.canceledAt) {
-    throw new BillingError(409, 'A empresa já tem assinatura ativa')
-  }
-
-  const data = { monthlyValue: input.monthlyValue, dueDay: input.dueDay, billingType: input.billingType }
-  const row = await prisma.companySubscription.upsert({
-    where: { companyId },
-    create: { companyId, ...data },
-    update: data,
-  })
-
   const asaas = platformAsaas()
-  let customerId = row.asaasCustomerId
-  if (!customerId) {
+  const data = { monthlyValue: input.monthlyValue, dueDay: input.dueDay, billingType: input.billingType }
+
+  // Fase 1 (própria transação): garante a linha e o cliente no Asaas. Como confirma antes da fase 2,
+  // o id do cliente sobrevive a uma falha na criação da assinatura e a próxima tentativa o reaproveita.
+  const customerId = await withCompanyLock(companyId, async (tx) => {
+    assertNotActive(await tx.companySubscription.findUnique({ where: { companyId } }))
+    const row = await tx.companySubscription.upsert({
+      where: { companyId },
+      create: { companyId, ...data },
+      update: data,
+    })
+    if (row.asaasCustomerId) return row.asaasCustomerId
     const customer = await asaas.createCustomer({
       name: company.name,
       cpfCnpj: company.cnpj.replace(/\D/g, ''),
       email: company.email,
       externalReference: companyId,
     })
-    customerId = customer.id
-    // Grava antes de criar a assinatura: se ela falhar, a próxima tentativa reaproveita o cliente
-    await prisma.companySubscription.update({ where: { id: row.id }, data: { asaasCustomerId: customerId } })
-  }
-
-  const created = await asaas.createSubscription({
-    customer: customerId,
-    billingType: input.billingType,
-    value: input.monthlyValue,
-    nextDueDate: nextDueDate(input.dueDay, todayInSaoPaulo(new Date())),
-    description: `Assinatura Serviço Agora - ${company.name}`,
-    externalReference: companyId,
+    await tx.companySubscription.update({ where: { id: row.id }, data: { asaasCustomerId: customer.id } })
+    return customer.id
   })
-  await prisma.companySubscription.update({
-    where: { id: row.id },
-    data: { asaasSubscriptionId: created.id, canceledAt: null },
+
+  // Fase 2: cria (ou adota) a assinatura no Asaas e grava o id
+  await withCompanyLock(companyId, async (tx) => {
+    const row = await tx.companySubscription.findUnique({ where: { companyId } })
+    assertNotActive(row)
+    if (!row) throw new BillingError(409, 'Assinatura não encontrada')
+
+    // Uma criação anterior pode ter dado certo no Asaas sem gravar aqui: adota em vez de duplicar
+    const active = (await asaas.listCustomerSubscriptions(customerId)).find((s) => s.status === 'ACTIVE')
+    const subscriptionId =
+      active?.id ??
+      (
+        await asaas.createSubscription({
+          customer: customerId,
+          billingType: input.billingType,
+          value: input.monthlyValue,
+          nextDueDate: nextDueDate(input.dueDay, todayInSaoPaulo(new Date())),
+          description: `Assinatura Serviço Agora - ${company.name}`,
+          externalReference: companyId,
+        })
+      ).id
+    await tx.companySubscription.update({
+      where: { id: row.id },
+      data: { asaasSubscriptionId: subscriptionId, canceledAt: null },
+    })
   })
 
   try {
@@ -203,6 +242,7 @@ export async function syncInvoices(companyId: string): Promise<void> {
         data: {
           subscriptionId: sub.id,
           asaasPaymentId: payment.id,
+          asaasSubscriptionId: sub.asaasSubscriptionId,
           value: payment.value,
           dueDate,
           status,
@@ -218,6 +258,7 @@ export async function syncInvoices(companyId: string): Promise<void> {
     await prisma.subscriptionInvoice.update({
       where: { id: existing.id },
       data: {
+        asaasSubscriptionId: sub.asaasSubscriptionId,
         value: payment.value,
         dueDate,
         invoiceUrl: payment.invoiceUrl ?? null,
