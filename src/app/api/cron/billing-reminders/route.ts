@@ -12,11 +12,11 @@ export async function POST(request: Request) {
   }
   try {
     const result = await sendFinalWarnings()
-    // Confere os webhooks do Asaas das empresas; falha aqui sÛ È registrada, os lembretes j· saÌram
+    // Confere os webhooks do Asaas das empresas; falha aqui s√≥ √© registrada, os lembretes j√° sa√≠ram
     try {
       await checkAllGatewayWebhooks()
     } catch (e) {
-      console.error('[gateway] falha ao checar webhooks na rotina di·ria', e instanceof Error ? e.name : e)
+      console.error('[gateway] falha ao checar webhooks na rotina di√°ria', e instanceof Error ? e.name : e)
     }
     return NextResponse.json(result)
   } catch (e) {

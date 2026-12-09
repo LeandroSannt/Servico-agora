@@ -25,7 +25,7 @@ interface Company {
   }
   /** Só para o super admin: situação da assinatura da empresa */
   billing?: CompanyBilling
-  /** S� para o super admin: situa��o do pagamento da OS pelo gateway */
+  /** Só para o super admin: situação do pagamento da OS pelo gateway */
   gateway?: CompanyGateway
 }
 
