@@ -22,6 +22,7 @@ export function asaasBaseUrl(env: string | undefined): string {
 }
 
 const PAGE_SIZE = 100
+const MAX_PAGES = 50
 
 export function createAsaasClient(apiKey: string, env: string | undefined): AsaasClient {
   const baseUrl = asaasBaseUrl(env)
@@ -53,14 +54,21 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
     return data as T
   }
 
+  function requireId(r: { id?: string } | null): { id: string } {
+    if (!r || typeof r.id !== 'string' || !r.id) {
+      throw new AsaasError(0, ['Resposta do Asaas sem identificador'])
+    }
+    return { id: r.id }
+  }
+
   return {
     async createCustomer(input) {
-      const r = await request<{ id: string }>('POST', '/customers', input)
-      return { id: r.id }
+      return requireId(await request<{ id?: string } | null>('POST', '/customers', input))
     },
     async createSubscription(input) {
-      const r = await request<{ id: string }>('POST', '/subscriptions', { ...input, cycle: 'MONTHLY' })
-      return { id: r.id }
+      return requireId(
+        await request<{ id?: string } | null>('POST', '/subscriptions', { ...input, cycle: 'MONTHLY' }),
+      )
     },
     async updateSubscriptionValue(id, value) {
       await request('PUT', `/subscriptions/${encodeURIComponent(id)}`, { value, updatePendingPayments: true })
@@ -71,7 +79,10 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
     async listSubscriptionPayments(id) {
       const all: AsaasPayment[] = []
       let offset = 0
-      for (;;) {
+      for (let pages = 0; ; pages++) {
+        if (pages >= MAX_PAGES) {
+          throw new AsaasError(0, [`Listagem de cobranças excedeu ${MAX_PAGES} páginas`])
+        }
         const page = await request<{ data?: AsaasPayment[]; hasMore?: boolean }>(
           'GET',
           `/subscriptions/${encodeURIComponent(id)}/payments?offset=${offset}&limit=${PAGE_SIZE}`,

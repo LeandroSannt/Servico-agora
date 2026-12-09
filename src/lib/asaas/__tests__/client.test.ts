@@ -26,9 +26,18 @@ describe('cliente do Asaas', () => {
   it('erro do Asaas vira AsaasError com as descrições, sem a chave na mensagem', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ errors: [{ code: 'invalid_cpfCnpj', description: 'CNPJ inválido' }] }), { status: 400 })))
-    const p = createAsaasClient('chave-secreta', 'sandbox').createCustomer({ name: 'a', cpfCnpj: '1' })
-    await expect(p).rejects.toMatchObject({ status: 400, messages: ['CNPJ inválido'] })
-    await expect(p).rejects.not.toThrow(/chave-secreta/)
+    const err = await createAsaasClient('chave-secreta', 'sandbox')
+      .createCustomer({ name: 'a', cpfCnpj: '1' })
+      .catch((e) => e)
+    expect(err).toMatchObject({ status: 400, messages: ['CNPJ inválido'] })
+    expect(err.message).not.toContain('chave-secreta')
+    expect(err.messages.join(' ')).not.toContain('chave-secreta')
+  })
+
+  it('resposta 2xx sem id vira AsaasError', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 200 })))
+    await expect(createAsaasClient('k', 'sandbox').createCustomer({ name: 'a', cpfCnpj: '1' }))
+      .rejects.toMatchObject({ name: 'AsaasError', status: 0 })
   })
 
   it('updateSubscriptionValue envia value e updatePendingPayments', async () => {
