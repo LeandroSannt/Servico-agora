@@ -8,9 +8,21 @@ export function formatBillingDate(date: string): string {
 
 /** Texto da faixa de fatura em atraso; null quando a faixa não deve aparecer. */
 export function overdueBannerText(
-  status: { situation: string; blocked: boolean; blockDate: string | null; isCompanyAdmin: boolean }
+  status: {
+    situation: string
+    blocked: boolean
+    blockDate: string | null
+    isCompanyAdmin: boolean
+    accessGrantedUntil?: string | null
+    today?: string
+  }
 ): string | null {
   if (status.blocked || status.situation !== 'ATRASADA' || !status.isCompanyAdmin || !status.blockDate) return null
+  // Data de bloqueio já passou: só uma liberação temporária mantém o acesso
+  if (status.today && status.blockDate <= status.today) {
+    if (!status.accessGrantedUntil) return 'Fatura em atraso.'
+    return `Fatura em atraso. Acesso liberado temporariamente até ${formatBillingDate(status.accessGrantedUntil)}.`
+  }
   return `Fatura em atraso. O acesso será bloqueado em ${formatBillingDate(status.blockDate)}.`
 }
 

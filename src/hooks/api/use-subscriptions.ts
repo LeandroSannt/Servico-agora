@@ -9,6 +9,8 @@ export interface BillingStatus {
   blocked: boolean
   blockReason: 'MANUAL' | 'OVERDUE' | null
   blockDate: string | null // 'YYYY-MM-DD'
+  accessGrantedUntil: string | null // 'YYYY-MM-DD', liberação temporária
+  today: string // 'YYYY-MM-DD' (São Paulo)
   isCompanyAdmin: boolean
   openInvoice: { value: number; dueDate: string; invoiceUrl: string | null } | null
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthUser } from '@/lib/auth-utils'
 import { loadBillingState } from '@/lib/billing/service'
+import { todayInSaoPaulo } from '@/lib/billing/dates'
 
 // GET /api/billing/status - Situação de cobrança da empresa do usuário.
 // Usa getAuthUser (e não requireAuth) para continuar respondendo quando a empresa está bloqueada.
@@ -12,6 +13,7 @@ export async function GET() {
     }
 
     const isCompanyAdmin = user.role === 'COMPANY_ADMIN'
+    const today = todayInSaoPaulo(new Date())
 
     if (user.role === 'SUPER_ADMIN' || !user.companyId) {
       return NextResponse.json({
@@ -19,6 +21,8 @@ export async function GET() {
         blocked: false,
         blockReason: null,
         blockDate: null,
+        accessGrantedUntil: null,
+        today,
         isCompanyAdmin,
         openInvoice: null,
       })
@@ -30,6 +34,8 @@ export async function GET() {
       blocked: state.blocked,
       blockReason: state.blockReason,
       blockDate: state.blockDate,
+      accessGrantedUntil: state.accessGrantedUntil,
+      today,
       isCompanyAdmin,
       openInvoice: isCompanyAdmin ? state.openInvoice : null,
     })
