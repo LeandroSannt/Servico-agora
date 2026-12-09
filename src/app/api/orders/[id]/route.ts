@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma'
 import { updateOrderStatusSchema, serviceOrderSchema } from '@/lib/validations'
 import { sendOrderFinishedEmail } from '@/lib/email/send-email'
 import { sendOrderStatusWhatsApp, sendOrderPaidWhatsApp } from '@/lib/whatsapp'
-import { requireAuth } from '@/lib/auth-utils'
+import { requireOrderAccess } from '@/lib/orders/access'
 import { companyLogoUrl } from '@/lib/company-logo'
 import { orderDateFromInput } from '@/lib/order-date'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
@@ -25,6 +25,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params
+    const access = await requireOrderAccess(id)
+    if (access.error) return access.error
 
     const order = await prisma.serviceOrder.findUnique({
       where: { id },
@@ -84,6 +86,8 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params
+    const access = await requireOrderAccess(id)
+    if (access.error) return access.error
     const body = await request.json()
     console.log('[API Orders PATCH] Body recebido:', body)
     const { status, pausedReason, equipmentKm, recommendations } = updateOrderStatusSchema.parse(body)
@@ -291,10 +295,10 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user, error } = await requireAuth()
-    if (error) return error
-
     const { id } = await params
+    const access = await requireOrderAccess(id)
+    if (access.error) return access.error
+    const user = access.user
     const body = await request.json()
     const validatedData = serviceOrderSchema.parse(body)
 
@@ -316,7 +320,7 @@ export async function PUT(
     // Calcular novo total (preserva o snapshot VIP da OS: total zerado)
     // Desconto: ausente (ou enviado pelo Funcionário, que não tem o campo) mantém o gravado
     const discountPercent =
-      validatedData.discountPercent !== undefined && canSeeValues(user!.role)
+      validatedData.discountPercent !== undefined && canSeeValues(user.role)
         ? validatedData.discountPercent
         : Number(existingOrder.discountPercent)
     const totalAmount = orderTotalFor(
@@ -428,6 +432,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
+    const access = await requireOrderAccess(id)
+    if (access.error) return access.error
 
     const existingOrder = await prisma.serviceOrder.findUnique({
       where: { id },
