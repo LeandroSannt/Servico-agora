@@ -1,0 +1,256 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { randomBytes } from 'node:crypto'
+
+const m = vi.hoisted(() => ({
+  cfgFindUnique: vi.fn(),
+  cfgFindMany: vi.fn(),
+  cfgUpsert: vi.fn(),
+  cfgUpdate: vi.fn(),
+  companyFindUnique: vi.fn(),
+  userFindFirst: vi.fn(),
+  client: {
+    checkAccess: vi.fn(),
+    createWebhook: vi.fn(),
+    deleteWebhook: vi.fn(),
+    getWebhook: vi.fn(),
+    reactivateWebhook: vi.fn(),
+  },
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  default: {
+    paymentGatewayConfig: {
+      findUnique: m.cfgFindUnique,
+      findMany: m.cfgFindMany,
+      upsert: m.cfgUpsert,
+      update: m.cfgUpdate,
+    },
+    company: { findUnique: m.companyFindUnique },
+    user: { findFirst: m.userFindFirst },
+  },
+}))
+vi.mock('@/lib/asaas/client', () => ({ createAsaasClient: vi.fn(() => m.client) }))
+vi.mock('@/lib/asaas/mock', () => ({ mockAsaasClient: vi.fn(() => m.client) }))
+
+import {
+  gatewayStatus,
+  webhookStateFrom,
+  connectGatewayKey,
+  disconnectGatewayKey,
+  reactivateGatewayWebhook,
+  checkAllGatewayWebhooks,
+  companyWebhookToken,
+  GatewayNotEnabledError,
+  GatewayInputError,
+} from '../gateway'
+import { encryptSecret, decryptSecret } from '@/lib/crypto/secrets'
+
+const API_KEY = '$aact_prod_SEGREDO_1234'
+
+function row(over: Record<string, unknown> = {}) {
+  return {
+    id: 'g1',
+    companyId: 'co1',
+    enabled: true,
+    apiKeyEncrypted: null,
+    apiKeyLast4: null,
+    webhookTokenEncrypted: null,
+    asaasWebhookId: null,
+    maxInstallments: 1,
+    connectedAt: null,
+    webhookState: null,
+    webhookCheckedAt: null,
+    ...over,
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  process.env.SECRETS_ENCRYPTION_KEY = randomBytes(32).toString('base64')
+  process.env.ASAAS_WEBHOOK_BASE_URL = 'https://app.test/'
+  delete process.env.ASAAS_MOCK
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  m.companyFindUnique.mockResolvedValue({ email: 'empresa@test.com' })
+  m.userFindFirst.mockResolvedValue(null)
+  m.cfgUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => row(data))
+  m.client.checkAccess.mockResolvedValue(undefined)
+  m.client.createWebhook.mockResolvedValue({ id: 'wh_new' })
+  m.client.deleteWebhook.mockResolvedValue(undefined)
+})
+
+describe('gatewayStatus', () => {
+  it('calcula a situação', () => {
+    expect(gatewayStatus(null)).toBe('DESLIGADO')
+    expect(gatewayStatus({ enabled: true, apiKeyEncrypted: null, asaasWebhookId: null })).toBe('AGUARDANDO_CHAVE')
+    expect(gatewayStatus({ enabled: true, apiKeyEncrypted: 'x', asaasWebhookId: 'w' })).toBe('ATIVO')
+    expect(gatewayStatus({ enabled: false, apiKeyEncrypted: 'x', asaasWebhookId: 'w' })).toBe('DESLIGADO')
+  })
+})
+
+describe('webhookStateFrom', () => {
+  it('mapeia o webhook do Asaas', () => {
+    expect(webhookStateFrom(null)).toBe('REMOVIDO')
+    expect(webhookStateFrom({ enabled: true, interrupted: true })).toBe('PAUSADO')
+    expect(webhookStateFrom({ enabled: false, interrupted: false })).toBe('PAUSADO')
+    expect(webhookStateFrom({ enabled: true, interrupted: false })).toBe('OK')
+  })
+})
+
+describe('connectGatewayKey', () => {
+  it('rejeita empresa não liberada sem chamar o Asaas', async () => {
+    m.cfgFindUnique.mockResolvedValue(null)
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toBeInstanceOf(GatewayNotEnabledError)
+    m.cfgFindUnique.mockResolvedValue(row({ enabled: false }))
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toBeInstanceOf(GatewayNotEnabledError)
+    expect(m.client.checkAccess).not.toHaveBeenCalled()
+  })
+
+  it('chave inválida não grava nada', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    m.client.checkAccess.mockRejectedValue(new Error('401'))
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toThrow()
+    expect(m.client.createWebhook).not.toHaveBeenCalled()
+    expect(m.cfgUpdate).not.toHaveBeenCalled()
+    expect(m.cfgUpsert).not.toHaveBeenCalled()
+  })
+
+  it('falha ao criar o webhook não grava nada', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    m.client.createWebhook.mockRejectedValue(new Error('500'))
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toThrow()
+    expect(m.cfgUpdate).not.toHaveBeenCalled()
+  })
+
+  it('sucesso: webhook com a URL certa, segredos cifrados e retorno sem a chave', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    const view = await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 3 })
+    const arg = m.client.createWebhook.mock.calls[0][0]
+    expect(arg.url).toBe('https://app.test/api/webhooks/asaas/empresa/co1')
+    expect(arg.email).toBe('empresa@test.com')
+    expect(arg.authToken).toMatch(/^[0-9a-f]{64}$/)
+    const data = m.cfgUpdate.mock.calls[0][0].data
+    expect(data.apiKeyEncrypted).not.toContain(API_KEY)
+    expect(decryptSecret(data.apiKeyEncrypted)).toBe(API_KEY)
+    expect(decryptSecret(data.webhookTokenEncrypted)).toBe(arg.authToken)
+    expect(data.apiKeyLast4).toBe('1234')
+    expect(data.asaasWebhookId).toBe('wh_new')
+    expect(data.maxInstallments).toBe(3)
+    expect(data.webhookState).toBe('OK')
+    expect(data.connectedAt).toBeInstanceOf(Date)
+    const json = JSON.stringify(view)
+    expect(json).not.toContain(API_KEY)
+    expect(json).not.toContain(arg.authToken)
+    expect(view.status).toBe('ATIVO')
+    expect(m.client.deleteWebhook).not.toHaveBeenCalled()
+  })
+
+  it('apaga o webhook anterior só depois de gravar; falha ao apagar não quebra', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ asaasWebhookId: 'wh_old' }))
+    m.client.deleteWebhook.mockRejectedValue(new Error('boom'))
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).resolves.toBeTruthy()
+    expect(m.client.deleteWebhook).toHaveBeenCalledWith('wh_old')
+  })
+
+  it('sem e-mail da empresa usa o do admin; sem nenhum, rejeita sem chamar o Asaas', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    m.companyFindUnique.mockResolvedValue({ email: '' })
+    m.userFindFirst.mockResolvedValue({ email: 'admin@test.com' })
+    await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })
+    expect(m.client.createWebhook.mock.calls[0][0].email).toBe('admin@test.com')
+
+    vi.clearAllMocks()
+    m.cfgFindUnique.mockResolvedValue(row())
+    m.companyFindUnique.mockResolvedValue({ email: '' })
+    m.userFindFirst.mockResolvedValue(null)
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toThrow(
+      'Cadastre o e-mail da empresa antes de conectar o Asaas'
+    )
+    expect(m.client.checkAccess).not.toHaveBeenCalled()
+  })
+
+  it('exige URL base', async () => {
+    delete process.env.ASAAS_WEBHOOK_BASE_URL
+    delete process.env.AUTH_URL
+    m.cfgFindUnique.mockResolvedValue(row())
+    await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })).rejects.toThrow(
+      'Defina AUTH_URL ou ASAAS_WEBHOOK_BASE_URL para registrar o webhook'
+    )
+  })
+
+  it('maxInstallments fora de 1..12 rejeita', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    for (const n of [13, 0, 1.5]) {
+      await expect(connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: n })).rejects.toBeInstanceOf(GatewayInputError)
+      await expect(connectGatewayKey('co1', { maxInstallments: n })).rejects.toBeInstanceOf(GatewayInputError)
+    }
+    expect(m.client.checkAccess).not.toHaveBeenCalled()
+  })
+
+  it('sem apiKey só atualiza as parcelas', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ apiKeyEncrypted: 'x', asaasWebhookId: 'w' }))
+    await connectGatewayKey('co1', { maxInstallments: 6 })
+    expect(m.cfgUpdate.mock.calls[0][0].data).toEqual({ maxInstallments: 6 })
+    expect(m.client.checkAccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('disconnectGatewayKey', () => {
+  it('apaga o webhook e limpa os segredos', async () => {
+    m.cfgFindUnique.mockResolvedValue(
+      row({ apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wh1', webhookTokenEncrypted: encryptSecret('t') })
+    )
+    const view = await disconnectGatewayKey('co1')
+    expect(m.client.deleteWebhook).toHaveBeenCalledWith('wh1')
+    const data = m.cfgUpdate.mock.calls[0][0].data
+    expect(data).toMatchObject({ apiKeyEncrypted: null, webhookTokenEncrypted: null, asaasWebhookId: null, apiKeyLast4: null })
+    expect(view.status).toBe('AGUARDANDO_CHAVE')
+  })
+})
+
+describe('companyWebhookToken', () => {
+  it('devolve o token decifrado', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ webhookTokenEncrypted: encryptSecret('tok') }))
+    expect(await companyWebhookToken('co1')).toBe('tok')
+    m.cfgFindUnique.mockResolvedValue(row())
+    expect(await companyWebhookToken('co1')).toBeNull()
+  })
+})
+
+describe('reactivateGatewayWebhook', () => {
+  const keyed = (state: string) =>
+    row({ apiKeyEncrypted: encryptSecret(API_KEY), apiKeyLast4: '1234', asaasWebhookId: 'wh1', webhookState: state })
+
+  it('PAUSADO reativa sem criar outro', async () => {
+    m.cfgFindUnique.mockResolvedValue(keyed('PAUSADO'))
+    m.client.getWebhook.mockResolvedValue({ enabled: true, interrupted: false })
+    await reactivateGatewayWebhook('co1')
+    expect(m.client.reactivateWebhook).toHaveBeenCalledWith('wh1')
+    expect(m.client.createWebhook).not.toHaveBeenCalled()
+  })
+
+  it('REMOVIDO cria webhook novo com token novo cifrado', async () => {
+    m.cfgFindUnique.mockResolvedValue(keyed('REMOVIDO'))
+    m.client.getWebhook.mockResolvedValue({ enabled: true, interrupted: false })
+    await reactivateGatewayWebhook('co1')
+    expect(m.client.reactivateWebhook).not.toHaveBeenCalled()
+    const token = m.client.createWebhook.mock.calls[0][0].authToken
+    const data = m.cfgUpdate.mock.calls[0][0].data
+    expect(data.asaasWebhookId).toBe('wh_new')
+    expect(data.webhookTokenEncrypted).not.toContain(token)
+    expect(decryptSecret(data.webhookTokenEncrypted)).toBe(token)
+  })
+})
+
+describe('checkAllGatewayWebhooks', () => {
+  it('erro de uma empresa não impede as outras', async () => {
+    const a = row({ companyId: 'a', apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wa' })
+    const b = row({ companyId: 'b', apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wb' })
+    m.cfgFindMany.mockResolvedValue([a, b])
+    m.cfgFindUnique.mockImplementation(async ({ where }: { where: { companyId: string } }) => (where.companyId === 'a' ? a : b))
+    m.client.getWebhook.mockRejectedValueOnce(new Error('rede')).mockResolvedValueOnce({ enabled: true, interrupted: true })
+    const res = await checkAllGatewayWebhooks()
+    expect(m.client.getWebhook).toHaveBeenCalledTimes(2)
+    expect(res).toEqual({ checked: 1, paused: 1 })
+    expect(m.cfgUpdate).toHaveBeenCalledTimes(1)
+  })
+})
