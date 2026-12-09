@@ -42,6 +42,7 @@ model Company {
   users  User[]
   whatsappConfig WhatsAppConfig?
   subscription CompanySubscription?
+  paymentGateway PaymentGatewayConfig?
 
   @@map("companies")
 }
@@ -137,6 +138,9 @@ model Client {
   // Autenticação do cliente
   passwordHash String? @map("password_hash")
 
+  // Cliente no Asaas (o cliente pertence a uma loja, logo a uma empresa)
+  asaasCustomerId String? @map("asaas_customer_id")
+
   // Strava OAuth
   stravaAthleteId    Int?      @unique @map("strava_athlete_id")
   stravaAccessToken  String?   @map("strava_access_token")
@@ -220,6 +224,8 @@ model ServiceOrder {
   updatedAt   DateTime  @updatedAt @map("updated_at")
   finishedAt  DateTime? @map("finished_at")
   paidAt      DateTime? @map("paid_at")
+  // Forma de pagamento escolhida ao marcar a OS como paga; nula nas OS anteriores
+  paymentMethod ServiceOrderPaymentMethod? @map("payment_method")
   // Última troca de status. Nulo nas OS anteriores ao campo (a UI cai em paidAt/finishedAt/updatedAt)
   statusChangedAt DateTime? @map("status_changed_at")
   // Previsão de quando o cliente retira o equipamento. Nula nas OS anteriores ao campo
@@ -248,9 +254,89 @@ model ServiceOrder {
   componentReplacements ComponentReplacement[]
   recommendations       OrderRecommendation[]
   pickupChanges         OrderPickupChange[]
+  payments              OrderPayment[]
 
   @@index([pickupAt])
   @@map("service_orders")
+}
+
+enum OrderPaymentMethod {
+  PIX
+  CREDIT_CARD
+}
+
+enum OrderPaymentStatus {
+  PENDING
+  PAID
+  CANCELED
+  REFUNDED
+  DUPLICATE
+}
+
+enum ServiceOrderPaymentMethod {
+  MANUAL
+  PIX_ONLINE
+  CARTAO_ONLINE
+}
+
+// Configuração do gateway de pagamento (Asaas) da empresa
+model PaymentGatewayConfig {
+  id        String  @id @default(cuid())
+  // Liberado pelo super admin
+  enabled   Boolean @default(false)
+
+  apiKeyEncrypted       String? @map("api_key_encrypted")
+  apiKeyLast4           String? @map("api_key_last4")
+  webhookTokenEncrypted String? @map("webhook_token_encrypted")
+  asaasWebhookId        String? @map("asaas_webhook_id")
+  maxInstallments       Int     @default(1) @map("max_installments")
+  connectedAt           DateTime? @map("connected_at")
+  // Último resultado da checagem do webhook: OK, PAUSADO ou REMOVIDO
+  webhookState          String?   @map("webhook_state")
+  webhookCheckedAt      DateTime? @map("webhook_checked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  companyId String  @unique @map("company_id")
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("payment_gateway_configs")
+}
+
+// Cobrança online (Asaas) de uma OS
+model OrderPayment {
+  id               String             @id @default(cuid())
+  companyId        String             @map("company_id")
+  method           OrderPaymentMethod
+  installmentCount Int                @default(1) @map("installment_count")
+  value            Decimal            @db.Decimal(10, 2)
+  status           OrderPaymentStatus @default(PENDING)
+
+  // 1ª parcela ou cobrança única
+  asaasPaymentId     String? @unique @map("asaas_payment_id")
+  asaasInstallmentId String? @unique @map("asaas_installment_id")
+  // = orderId enquanto PENDING, null depois: garante uma cobrança aberta por OS
+  openForOrderId     String? @unique @map("open_for_order_id")
+
+  invoiceUrl   String?   @map("invoice_url")
+  pixPayload   String?   @db.Text @map("pix_payload")
+  pixImage     String?   @db.Text @map("pix_image")
+  pixExpiresAt DateTime? @map("pix_expires_at")
+
+  paidValue Decimal?  @db.Decimal(10, 2) @map("paid_value")
+  paidAt    DateTime? @map("paid_at")
+  // VALOR_DIFERENTE, DUPLICIDADE ou ESTORNO
+  alert     String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  orderId String       @map("order_id")
+  order   ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_payments")
 }
 
 // Histórico de alterações da previsão de retirada. A primeira definição (antes vazia)
