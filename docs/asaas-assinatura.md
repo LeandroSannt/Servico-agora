@@ -108,3 +108,99 @@ Confirmado no sandbox em 09/12/2026: `GET /subscriptions?customer=` responde
 - [ ] `.env` da VPS atualizado, container recriado, `$` da chave conferido
 - [ ] Cron instalado e testado
 - [ ] Roteiro do sandbox feito e pontos a confirmar resolvidos
+
+## 6. Pagamento da OS
+
+Além da assinatura da plataforma, cada empresa pode receber o pagamento das OS finalizadas
+pela conta Asaas da própria matriz. O dinheiro vai para a empresa, não para a plataforma.
+
+### 6.1 Variáveis de ambiente
+
+Veja também `.env.example`.
+
+- `SECRETS_ENCRYPTION_KEY`: chave de 32 bytes em base64, usada para cifrar a chave de API do Asaas
+  de cada empresa no banco. Gere com:
+  `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+  Guarde-a no `.env` da VPS e em um cofre; sem ela o sistema não consegue ler as chaves salvas.
+  **Trocar essa chave depois invalida as chaves do Asaas já salvas**: as empresas terão de colar a chave de novo.
+- `ASAAS_WEBHOOK_BASE_URL` (opcional): endereço público usado para montar a URL do webhook de cada empresa
+  (`/api/webhooks/asaas/empresa/<companyId>`). Se estiver vazio, usa `AUTH_URL`. Em teste local, use a URL do ngrok.
+
+### 6.2 Liberar em Empresas (super admin)
+
+Em Administração → Empresas, o interruptor **"Pagamento da OS"** fica embaixo da coluna Assinatura
+(no celular, é uma faixa no card da empresa). Só o super admin liga e desliga. As situações são:
+
+- **Desligado**: a empresa não vê o bloco de pagamento na OS.
+- **Liberado**: a empresa pode cadastrar a chave; ainda aguarda a chave.
+- **Ativo**: a chave foi conferida e o webhook está registrado.
+
+### 6.3 A empresa cola a chave
+
+Depois de liberada, a empresa (perfil COMPANY_ADMIN, ou o super admin escolhendo a empresa) acessa
+o menu **Pagamentos** (`/admin/pagamentos`), cola a chave de API da conta Asaas e define o máximo de
+parcelas no cartão (de 1 a 12). O sistema:
+
+- confere a chave com o Asaas;
+- registra sozinho o webhook na conta Asaas da empresa, com a URL `/api/webhooks/asaas/empresa/<companyId>`
+  e um token gerado pelo próprio sistema;
+- guarda a chave cifrada e mostra só os 4 últimos caracteres.
+
+É preciso que a empresa tenha um e-mail cadastrado (ou um administrador da empresa com e-mail).
+
+### 6.4 Webhook pausado ou removido
+
+Se o Asaas pausar ou remover o webhook da empresa, aparece um aviso na tela Pagamentos e na tela Empresas,
+com o botão **"Reativar"**. A checagem roda todo dia pelo cron de cobrança (`/api/cron/billing-reminders`)
+e também ao abrir a tela.
+
+### 6.5 Na OS finalizada
+
+Em uma OS finalizada, com valor maior que zero e que não seja VIP, aparece o bloco **"Pagamento"**
+no link público da OS e no diálogo da OS:
+
+- **Pix**: QR Code e código copia-e-cola.
+- **Cartão**: abre a página da fatura do Asaas, com o parcelamento escolhido. Os dados do cartão são
+  digitados na página do Asaas; nunca passam pelo nosso servidor.
+
+Regras:
+
+- Se o cliente não tiver CPF/CNPJ cadastrado, a página pede o documento antes de gerar a cobrança.
+- A cobrança vence em 3 dias.
+- Se o valor da OS mudar, a cobrança aberta é cancelada e uma nova é criada quando o cliente pagar.
+- Baixa manual no balcão cancela a cobrança aberta.
+- A confirmação vem pelo webhook e dá baixa na OS com a forma **Pix online** ou **Cartão online**.
+- O botão **"Sincronizar com o Asaas"** consulta a cobrança no Asaas, para casos em que o webhook atrasou.
+
+Alertas para a equipe:
+
+- valor pago diferente do valor da OS;
+- cobrança duplicada (estornar pelo painel do Asaas);
+- estorno ou contestação.
+
+### 6.6 Teste no sandbox com ngrok
+
+1. Em outro terminal, rode `ngrok http 3001` e copie a URL pública (https).
+2. No `.env` local, defina `ASAAS_WEBHOOK_BASE_URL` com a URL do ngrok e reinicie o servidor
+   (`ASAAS_ENV=sandbox` e a chave `\$aact_hmlg_...` do sandbox, como na seção 4).
+3. Em Empresas, libere o **Pagamento da OS** da empresa de teste.
+4. Na tela Pagamentos da empresa de teste, cole a chave sandbox da conta e confirme. O sistema deve mostrar
+   a chave com os 4 últimos caracteres e o webhook como ok.
+5. Finalize uma OS dessa empresa (valor maior que zero, cliente com CPF/CNPJ se necessário) e gere um Pix
+   no bloco "Pagamento".
+6. No painel sandbox do Asaas, abra a cobrança e use **"Confirmar recebimento em dinheiro"**.
+7. Volte à OS: deve aparecer **"Pagamento confirmado"**, e a OS deve estar dada como paga com a forma Pix online.
+
+Ao terminar, desative o webhook de teste no painel do Asaas: o endereço do ngrok gratuito muda a cada reinício.
+
+### 6.7 Produção: o que conferir
+
+1. No `.env` da VPS (`/opt/servico-agora/.env`), defina `SECRETS_ENCRYPTION_KEY` e, se necessário,
+   `ASAAS_WEBHOOK_BASE_URL`, **antes** do deploy. Use aspas simples, como na seção 2, e confira o `$` da chave
+   quando houver.
+2. Depois do deploy, libere o Pagamento da OS na empresa e cole a chave de produção em Pagamentos.
+3. Na conta Asaas da empresa, em Integrações → Webhooks, confirme que o webhook da empresa aparece com a
+   URL `https://servicoagora.com.br/api/webhooks/asaas/empresa/<companyId>`.
+4. Faça uma cobrança real de valor baixo (ou use o balcão) e confira que a OS recebe a baixa sozinha pelo webhook.
+
+Lembrete: os dados de cartão nunca passam pelo nosso servidor. Eles são digitados na página da fatura do Asaas.
