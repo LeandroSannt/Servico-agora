@@ -58,8 +58,11 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM equipments WHERE id = ${equipmentId} AND client_id = ${id} FOR UPDATE`
       if (locked.length === 0) return null
-      const used = await tx.orderServiceEquipment.count({ where: { equipmentId } })
-      if (used > 0) {
+      const [usedByServices, usedByProducts] = await Promise.all([
+        tx.orderServiceEquipment.count({ where: { equipmentId } }),
+        tx.orderProductEquipment.count({ where: { equipmentId } }),
+      ])
+      if (usedByServices + usedByProducts > 0) {
         await tx.equipment.update({ where: { id: equipmentId }, data: { isActive: false } })
         return { archived: true }
       }

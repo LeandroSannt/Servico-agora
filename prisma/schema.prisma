@@ -384,6 +384,7 @@ model Equipment {
   customComponents      CustomComponent[]
   orderKms              OrderEquipmentKm[]
   recommendations       OrderRecommendation[]
+  orderProducts         OrderProductEquipment[]
 
   @@index([clientId])
   @@map("equipments")
@@ -497,8 +498,23 @@ model OrderProduct {
   productId String?  @map("product_id")
   product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
+  // Equipamentos do cliente para os quais o produto foi vendido
+  equipments OrderProductEquipment[]
+
   @@index([orderId])
   @@map("order_products")
+}
+
+// Produto da OS vendido para um equipamento do cliente (igual a OrderServiceEquipment)
+model OrderProductEquipment {
+  orderProductId String       @map("order_product_id")
+  orderProduct   OrderProduct @relation(fields: [orderProductId], references: [id], onDelete: Cascade)
+  equipmentId    String       @map("equipment_id")
+  equipment      Equipment    @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@id([orderProductId, equipmentId])
+  @@index([equipmentId])
+  @@map("order_product_equipments")
 }
 
 // ==================== WHATSAPP ====================

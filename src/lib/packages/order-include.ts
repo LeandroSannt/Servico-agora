@@ -37,7 +37,13 @@ export function chargedPrice(s: { price: unknown; notCharged?: boolean | null })
   return s.notCharged ? 0 : Number(s.price)
 }
 
-/** Produtos avulsos da OS em ordem estável. */
+/** Produtos avulsos da OS em ordem estável, com os equipamentos para os quais foram vendidos. */
 export const orderProductsInclude = {
+  include: {
+    equipments: {
+      select: { equipment: { select: { id: true, name: true, brand: true, model: true, isActive: true } } },
+      orderBy: { equipment: { name: 'asc' } },
+    },
+  },
   orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 } satisfies Prisma.ServiceOrder$productsArgs

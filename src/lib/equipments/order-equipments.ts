@@ -21,12 +21,12 @@ export function invalidEquipmentIds(
   })
 }
 
-type ServiceWithEquipments = { equipments?: { equipment: { id: string; name: string } }[] | null }
+type ItemWithEquipments = { equipments?: { equipment: { id: string; name: string } }[] | null }
 
-/** Nomes distintos dos equipamentos de todas as linhas, na ordem em que aparecem. */
-export function orderEquipmentNames(services: ServiceWithEquipments[]): string[] {
+/** Nomes distintos dos equipamentos de todas as linhas (serviços e depois produtos), na ordem em que aparecem. */
+export function orderEquipmentNames(services: ItemWithEquipments[], products: ItemWithEquipments[] = []): string[] {
   const seen = new Map<string, string>()
-  for (const s of services) {
+  for (const s of [...services, ...products]) {
     for (const { equipment } of s.equipments ?? []) {
       if (!seen.has(equipment.id)) seen.set(equipment.id, equipment.name)
     }

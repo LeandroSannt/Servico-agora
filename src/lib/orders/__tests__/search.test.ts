@@ -8,7 +8,7 @@ describe('orderSearchWhere', () => {
     expect(orderSearchWhere('   ')).toBeUndefined()
   })
 
-  it('busca parcial e sem diferenciar maiúsculas em número, descrição, cliente e equipamento', () => {
+  it('busca parcial e sem diferenciar maiúsculas em número, descrição, cliente e equipamento (de serviço ou produto)', () => {
     expect(orderSearchWhere('caloi')).toEqual({
       OR: [
         { orderNumber: { contains: 'caloi', mode: 'insensitive' } },
@@ -16,6 +16,11 @@ describe('orderSearchWhere', () => {
         { client: { name: { contains: 'caloi', mode: 'insensitive' } } },
         {
           services: {
+            some: { equipments: { some: { equipment: { name: { contains: 'caloi', mode: 'insensitive' } } } } },
+          },
+        },
+        {
+          products: {
             some: { equipments: { some: { equipment: { name: { contains: 'caloi', mode: 'insensitive' } } } } },
           },
         },

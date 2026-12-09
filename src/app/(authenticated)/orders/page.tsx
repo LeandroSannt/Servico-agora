@@ -46,7 +46,13 @@ interface Order {
   client: { id: string; name: string; phone: string; email: string | null }
   store: { id: string; name: string }
   services: OrderService[]
-  products?: { id: string; name: string; quantity: number; unitPrice: number | string }[]
+  products?: {
+    id: string
+    name: string
+    quantity: number
+    unitPrice: number | string
+    equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
+  }[]
   createdBy?: { id: string; name: string } | null
   createdAt: string
   updatedAt: string
@@ -427,7 +433,7 @@ export default function OrdersPage() {
                 {orders.map((order) => {
                   const statusConfig = STATUS_CONFIG[order.status]
                   const StatusIcon = statusConfig.icon
-                  const names = orderEquipmentNames(order.services)
+                  const names = orderEquipmentNames(order.services, order.products ?? [])
                   const statusSince = formatDate(statusSinceDate(order))
                   const openedBy = order.createdBy?.name
                   const pickup = pickupState(order, now)
