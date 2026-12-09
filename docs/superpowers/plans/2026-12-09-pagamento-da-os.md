@@ -16,6 +16,7 @@
 - Só SUPER_ADMIN liga/desliga "Pagamento pelo gateway", na tela Empresas. COMPANY_ADMIN não liga nem desliga.
 - Quem cola a chave: COMPANY_ADMIN da empresa ou SUPER_ADMIN, numa tela de Configurações que o COMPANY_ADMIN só usa depois da liberação.
 - Ativo = liberado pelo super admin **e** chave válida com webhook registrado. Situações mostradas: desligado, liberado aguardando a chave, ativo.
+- Webhook pausado: se o Asaas interromper a fila (falhas seguidas de entrega), a tela Pagamentos e a coluna em Empresas mostram "Webhook pausado no Asaas" com o botão "Reativar"; reativar reabre a fila (o Asaas reenvia o que ficou retido). Webhook apagado no painel da empresa aparece como "Webhook removido no Asaas" e "Reativar" cria outro. O "Sincronizar com o Asaas" da OS continua funcionando nesse meio-tempo.
 - Desligar esconde os botões de pagar na hora; cobranças abertas continuam sendo conciliadas pelo webhook.
 - Chave de API nunca em texto puro no banco, em log ou devolvida inteira pela API; a leitura devolve só os 4 últimos caracteres.
 - Segredos cifrados com AES-256-GCM e chave em `SECRETS_ENCRYPTION_KEY` (chave de API e token do webhook da empresa).
@@ -41,7 +42,8 @@
 2. Webhook repetido, ou as várias parcelas de um cartão parcelado chegando como `PAYMENT_CONFIRMED` → a OS é baixada uma vez só, sem recibo duplicado (Task 8).
 3. Dois cliques em "Gerar Pix" no link público → uma única cobrança aberta (Task 7).
 4. Super admin desliga o gateway com cobrança aberta → o pagamento que chega ainda baixa a OS (Task 8).
-5. CPF inválido digitado no link público → mensagem clara, nenhuma chamada ao Asaas, nada gravado em `Client.document` (Task 7).
+5. Webhook pausado no Asaas há dias → a equipe vê o aviso sem precisar abrir o painel do Asaas, e "Reativar" volta a fila (Tasks 4 e 5).
+6. CPF inválido digitado no link público → mensagem clara, nenhuma chamada ao Asaas, nada gravado em `Client.document` (Task 7).
 
 ---
 
@@ -94,7 +96,7 @@ it('CPF e CNPJ válidos e inválidos', () => {
   - `enum OrderPaymentMethod { PIX CREDIT_CARD }`
   - `enum OrderPaymentStatus { PENDING PAID CANCELED REFUNDED DUPLICATE }`
   - `enum ServiceOrderPaymentMethod { MANUAL PIX_ONLINE CARTAO_ONLINE }`
-  - `model PaymentGatewayConfig` (`@@map("payment_gateway_configs")`): `id`, `companyId String @unique` (relação `Company.paymentGateway`, `onDelete: Cascade`), `enabled Boolean @default(false)` (liberado pelo super admin), `apiKeyEncrypted String?`, `apiKeyLast4 String?`, `webhookTokenEncrypted String?`, `asaasWebhookId String?`, `maxInstallments Int @default(1)`, `connectedAt DateTime?`, `createdAt`, `updatedAt`.
+  - `model PaymentGatewayConfig` (`@@map("payment_gateway_configs")`): `id`, `companyId String @unique` (relação `Company.paymentGateway`, `onDelete: Cascade`), `enabled Boolean @default(false)` (liberado pelo super admin), `apiKeyEncrypted String?`, `apiKeyLast4 String?`, `webhookTokenEncrypted String?`, `asaasWebhookId String?`, `maxInstallments Int @default(1)`, `connectedAt DateTime?`, `webhookState String?` (`OK`, `PAUSADO`, `REMOVIDO`; último resultado da checagem), `webhookCheckedAt DateTime?`, `createdAt`, `updatedAt`.
   - `model OrderPayment` (`@@map("order_payments")`): `id`, `orderId` (relação `ServiceOrder.payments`, Cascade), `companyId String`, `method OrderPaymentMethod`, `installmentCount Int @default(1)`, `value Decimal @db.Decimal(10,2)`, `status OrderPaymentStatus @default(PENDING)`, `asaasPaymentId String? @unique` (1ª parcela ou cobrança única), `asaasInstallmentId String? @unique`, `openForOrderId String? @unique` (= `orderId` enquanto `PENDING`, `null` depois — garante uma cobrança aberta por OS), `invoiceUrl String?`, `pixPayload String? @db.Text`, `pixImage String? @db.Text`, `pixExpiresAt DateTime?`, `paidValue Decimal? @db.Decimal(10,2)`, `paidAt DateTime?`, `alert String?` (`VALOR_DIFERENTE`, `DUPLICIDADE`, `ESTORNO`), `createdAt`, `updatedAt`; `@@index([orderId])`.
   - `ServiceOrder.paymentMethod ServiceOrderPaymentMethod?`; `Client.asaasCustomerId String?` (cliente é de uma loja → de uma empresa).
   - Colunas em snake_case com `@map`, como o resto do schema.
@@ -121,6 +123,8 @@ it('CPF e CNPJ válidos e inválidos', () => {
   - `checkAccess(): Promise<void>` (`GET /customers?limit=1`; 401 vira `AsaasError(401, ['Chave do Asaas inválida'])`)
   - `createWebhook(input: { url: string; email: string; authToken: string }): Promise<{ id: string }>` — corpo fixo: `name: 'Serviço Agora - pagamento da OS'`, `enabled: true`, `interrupted: false`, `apiVersion: 3`, `sendType: 'SEQUENTIALLY'`, `events: ['PAYMENT_CREATED','PAYMENT_UPDATED','PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_OVERDUE','PAYMENT_DELETED','PAYMENT_RESTORED','PAYMENT_REFUNDED','PAYMENT_CHARGEBACK_REQUESTED','PAYMENT_CHARGEBACK_DISPUTE']`.
   - `deleteWebhook(id: string): Promise<void>`
+  - `getWebhook(id: string): Promise<{ enabled: boolean; interrupted: boolean } | null>` (`GET /webhooks/{id}`; 404 → `null`)
+  - `reactivateWebhook(id: string): Promise<void>` — `PUT /webhooks/{id}` com `{ enabled: true, interrupted: false }` e depois `POST /webhooks/{id}/removeBackoff` (erro do `removeBackoff` só logado: ele tem limite de chamadas e só vale se houver penalização)
 - `AsaasPayment` ganha `installment?: string | null`, `billingType?: string`.
 - Mock: guarda cobranças em memória; `getPixQrCode` devolve imagem base64 de 1px e payload fixo `00020126...MOCK`.
 
@@ -130,6 +134,8 @@ it('CPF e CNPJ válidos e inválidos', () => {
   - `cancelInstallment('ins_1')` → `DELETE .../installments/ins_1`.
   - `checkAccess` com 401 → `AsaasError` com mensagem `Chave do Asaas inválida`.
   - `createWebhook` manda `authToken`, `apiVersion: 3` e os 10 eventos listados.
+  - `getWebhook` com 404 → `null`; com `{ interrupted: true, enabled: true }` → devolve igual.
+  - `reactivateWebhook('wh_1')` → `PUT .../webhooks/wh_1` com `interrupted: false`, depois `POST .../webhooks/wh_1/removeBackoff`; `removeBackoff` com 400 não rejeita.
 - [ ] **Step 2:** `npx vitest run src/lib/asaas` → FAIL.
 - [ ] **Step 3:** Implementar no cliente e no mock.
 - [ ] **Step 4:** Mesmo comando → PASS.
@@ -153,6 +159,11 @@ it('CPF e CNPJ válidos e inválidos', () => {
   - `type GatewayView = { status: GatewayStatus; enabled: boolean; apiKeyLast4: string | null; maxInstallments: number; connectedAt: string | null }` — nunca carrega a chave.
   - `companyAsaasClient(companyId: string): Promise<AsaasClient | null>` — `ASAAS_MOCK=true` devolve o mock; sem chave → `null`; ambiente = `ASAAS_ENV`.
   - `companyWebhookToken(companyId: string): Promise<string | null>` (decifrado).
+  - `type WebhookState = 'OK' | 'PAUSADO' | 'REMOVIDO'`; `GatewayView` ganha `webhookState: WebhookState | null` e `webhookCheckedAt: string | null`; `WEBHOOK_STATE_LABELS` = `{ OK: 'Webhook funcionando', PAUSADO: 'Webhook pausado no Asaas', REMOVIDO: 'Webhook removido no Asaas' }`.
+  - `webhookStateFrom(w: { enabled: boolean; interrupted: boolean } | null): WebhookState` (pura: `null` → `REMOVIDO`; `interrupted` ou `!enabled` → `PAUSADO`; senão `OK`).
+  - `checkGatewayWebhook(companyId: string): Promise<GatewayView>` — só para empresa com chave; chama `getWebhook`, grava `webhookState` e `webhookCheckedAt`; erro de rede não muda o estado gravado.
+  - `reactivateGatewayWebhook(companyId: string): Promise<GatewayView>` — `PAUSADO` → `reactivateWebhook`; `REMOVIDO` → cria webhook novo com token novo (mesma rotina da conexão) e grava; depois checa de novo.
+  - `checkAllGatewayWebhooks(): Promise<{ checked: number; paused: number }>` — percorre as empresas com chave (em sequência, erro de uma não para as outras).
 
 - [ ] **Step 1: Testes que falham** (prisma e cliente Asaas mockados com `vi.mock`):
   - `gatewayStatus(null)` → `DESLIGADO`; `{enabled:true, apiKeyEncrypted:null}` → `AGUARDANDO_CHAVE`; liberado com chave e webhook → `ATIVO`; chave sem `enabled` → `DESLIGADO`.
@@ -160,6 +171,9 @@ it('CPF e CNPJ válidos e inválidos', () => {
   - Chave inválida (`checkAccess` rejeita 401) → rejeita e não grava nada (`upsert`/`update` não chamado).
   - Sucesso: `createWebhook` recebe a URL `https://app.test/api/webhooks/asaas/empresa/co1` (com `ASAAS_WEBHOOK_BASE_URL=https://app.test`); o dado gravado tem `apiKeyEncrypted` que não contém a chave e `apiKeyLast4` = 4 últimos; o retorno não tem a chave em nenhum campo (`JSON.stringify(view)` não contém a chave).
   - `maxInstallments: 13` → rejeita.
+  - `webhookStateFrom(null)` → `REMOVIDO`; `{enabled:true, interrupted:true}` → `PAUSADO`; `{enabled:true, interrupted:false}` → `OK`.
+  - `reactivateGatewayWebhook` com estado `PAUSADO` chama `reactivateWebhook` e não `createWebhook`; com `REMOVIDO` chama `createWebhook` e grava token novo cifrado.
+  - `checkAllGatewayWebhooks` com 2 empresas, a 1ª com erro de rede → a 2ª ainda é checada.
 - [ ] **Step 2:** `npx vitest run src/lib/payments/__tests__/gateway.test.ts` → FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mesmo comando → PASS.
@@ -171,22 +185,25 @@ it('CPF e CNPJ válidos e inválidos', () => {
 - Create: `src/app/api/admin/companies/[id]/gateway/route.ts` (PATCH, só SUPER_ADMIN, corpo `{ enabled: boolean }`, devolve `{ status }`)
 - Create: `src/app/api/payments/gateway/route.ts` (GET/PUT/DELETE; SUPER_ADMIN e COMPANY_ADMIN; empresa = a do usuário, ou `?companyId=` para SUPER_ADMIN; PUT corpo `{ apiKey?: string; maxInstallments: number }`; 403 `Pagamento pelo gateway não liberado para esta empresa` quando não liberado; erros do Asaas → 400 com a mensagem)
 - Create: `src/app/(authenticated)/admin/pagamentos/page.tsx`, `src/hooks/api/use-payment-gateway.ts` (exportado em `src/hooks/api/index.ts`)
-- Modify: `src/app/api/companies/route.ts` (no ramo SUPER_ADMIN, incluir `paymentGateway` e devolver `gateway: { status: GatewayStatus }` em cada empresa), `src/hooks/api/use-companies.ts` (tipo), `src/app/(authenticated)/admin/companies/page.tsx` (coluna "Pagamento da OS" e faixa no cartão mobile: rótulo da situação + interruptor liga/desliga que chama o PATCH e invalida `['companies']`), `src/components/layout/Sidebar.tsx` (item "Pagamentos" em Administração, `href: '/admin/pagamentos'`, roles SUPER_ADMIN e COMPANY_ADMIN, ícone `CreditCard`), `src/lib/auth.config.ts` (rota acessível a SUPER_ADMIN e COMPANY_ADMIN)
+- Create: `src/app/api/payments/gateway/webhook/route.ts` (POST `{ action: 'check' | 'reactivate' }`, mesmas regras de acesso da rota da chave)
+- Modify: `src/app/api/cron/billing-reminders/route.ts` (no fim da rotina diária, chama `checkAllGatewayWebhooks()`; erro só logado, não derruba os lembretes)
+- Modify: `src/app/api/companies/route.ts` (no ramo SUPER_ADMIN, incluir `paymentGateway` e devolver `gateway: { status: GatewayStatus; webhookState: WebhookState | null }` em cada empresa; a lista usa o estado gravado, sem chamar o Asaas), `src/hooks/api/use-companies.ts` (tipo), `src/app/(authenticated)/admin/companies/page.tsx` (coluna "Pagamento da OS" e faixa no cartão mobile: rótulo da situação + interruptor liga/desliga que chama o PATCH e invalida `['companies']`; com `webhookState` `PAUSADO`/`REMOVIDO`, aviso em vermelho com o rótulo e botão "Reativar"), `src/components/layout/Sidebar.tsx` (item "Pagamentos" em Administração, `href: '/admin/pagamentos'`, roles SUPER_ADMIN e COMPANY_ADMIN, ícone `CreditCard`), `src/lib/auth.config.ts` (rota acessível a SUPER_ADMIN e COMPANY_ADMIN)
 - Test: `src/app/api/payments/gateway/__tests__/route.test.ts`
 
 **Interfaces:**
 - Consumes: Task 4 (`setGatewayEnabled`, `connectGatewayKey`, `disconnectGatewayKey`, `gatewayStatus`, `GATEWAY_STATUS_LABELS`, `GatewayView`).
-- Tela `/admin/pagamentos`: situação; se não liberado, só o texto "O pagamento pelo gateway ainda não foi liberado para a sua empresa. Fale com o suporte."; se liberado: campo da chave (tipo senha; mostra "Chave salva terminando em ••••1234" quando há), "Máximo de parcelas no cartão" (1 a 12), botões "Salvar" e "Remover chave". SUPER_ADMIN escolhe a empresa num seletor, como a tela de WhatsApp.
+- Tela `/admin/pagamentos`: situação; se não liberado, só o texto "O pagamento pelo gateway ainda não foi liberado para a sua empresa. Fale com o suporte."; se liberado: campo da chave (tipo senha; mostra "Chave salva terminando em ••••1234" quando há), "Máximo de parcelas no cartão" (1 a 12), botões "Salvar" e "Remover chave". Ao abrir, chama a checagem do webhook; mostra o rótulo do estado e a hora da checagem; com `PAUSADO`/`REMOVIDO`, aviso em vermelho "Os pagamentos não estão chegando sozinhos. Reative o webhook; enquanto isso, use Sincronizar na OS." e botão "Reativar". SUPER_ADMIN escolhe a empresa num seletor, como a tela de WhatsApp.
 
 - [ ] **Step 1: Testes que falham** (rota com `requireRoles` e serviço mockados):
   - COMPANY_ADMIN com `?companyId=` de outra empresa → usa a própria empresa (ignora o parâmetro).
   - GET devolve `apiKeyLast4` e nenhum campo com a chave.
   - PUT com empresa não liberada → 403 com a mensagem acima.
   - PATCH `/api/admin/companies/[id]/gateway` por COMPANY_ADMIN → 403.
+  - POST `/api/payments/gateway/webhook` `{ action: 'reactivate' }` chama `reactivateGatewayWebhook` da empresa do usuário; ação desconhecida → 400.
 - [ ] **Step 2:** `npx vitest run src/app/api/payments` → FAIL.
 - [ ] **Step 3:** Implementar rotas, hook, tela, coluna e menu.
 - [ ] **Step 4:** Mesmo comando → PASS; `npx tsc --noEmit` e `npm run lint` limpos.
-- [ ] **Step 5:** No navegador (dev server da 3001): ligar o gateway de uma empresa na tela Empresas → "Liberado, aguardando a chave"; em Pagamentos, colar a chave do sandbox → "Ativo" (precisa de URL pública: `ASAAS_WEBHOOK_BASE_URL` com o endereço do ngrok).
+- [ ] **Step 5:** No navegador (dev server da 3001): ligar o gateway de uma empresa na tela Empresas → "Liberado, aguardando a chave"; em Pagamentos, colar a chave do sandbox → "Ativo" (precisa de URL pública: `ASAAS_WEBHOOK_BASE_URL` com o endereço do ngrok). Desativar a fila desse webhook no painel do sandbox → reabrir Pagamentos mostra "Webhook pausado no Asaas"; "Reativar" volta para "Webhook funcionando".
 - [ ] **Step 6:** Commit `feat(pagamentos): super admin libera o gateway em Empresas; tela da chave do Asaas`.
 
 ### Task 6: Baixa da OS compartilhada (manual e pelo gateway)

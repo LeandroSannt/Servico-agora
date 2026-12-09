@@ -93,6 +93,8 @@ Hoje o sistema não cobra nada: a mensalidade das empresas é controlada por for
 
 **Chave da conta (COMPANY_ADMIN da empresa ou SUPER_ADMIN, em Configurações).** Colar a chave → o sistema valida a chave no Asaas e registra o webhook na conta da empresa pela API (URL `/api/webhooks/asaas/empresa/[companyId]`, token gerado por nós). A leitura devolve só os 4 últimos caracteres da chave, como o WhatsApp faz. O COMPANY_ADMIN só vê essa tela depois que o super admin liberou.
 
+**Webhook pausado.** O sistema confere a situação do webhook de cada empresa (ao abrir a tela Pagamentos e na rotina diária). Se o Asaas pausou a fila ou o webhook foi apagado no painel, a tela Pagamentos e a coluna em Empresas mostram o aviso e o botão "Reativar", que reabre a fila ou cria um webhook novo. Enquanto isso, "Sincronizar com o Asaas" na OS continua puxando o pagamento.
+
 **Ativo = liberado pelo super admin e chave válida com webhook registrado.** Na tela Empresas o super admin vê as três situações: bloqueado, liberado aguardando a chave, ativo. Desligar esconde os botões de pagamento na hora; cobranças já abertas continuam sendo conciliadas pelo webhook.
 
 **Onde aparece.** Um mesmo bloco "Pagamento" em três lugares, quando a OS está `FINISHED`, tem total maior que zero, não é VIP e o gateway da empresa está ligado:
