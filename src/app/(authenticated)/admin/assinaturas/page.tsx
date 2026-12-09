@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { Search, CreditCard, ExternalLink } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Search, CreditCard, ExternalLink, Copy, Check } from 'lucide-react'
 import { Button, Input, Select, EmptyState, Modal, Pagination } from '@/components/ui'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
@@ -12,6 +12,7 @@ import {
   useSubscriptionAction,
   useCancelSubscription,
   type SubscriptionSummary,
+  type SubscriptionInvoice,
 } from '@/hooks/api'
 import { formatCNPJ } from '@/lib/utils'
 import { formatBillingDate } from '@/lib/billing/banner'
@@ -24,6 +25,7 @@ import {
   formatBRL,
   invoiceBadgeClass,
   invoiceStatusLabel,
+  invoiceToShare,
   parseMoneyInput,
   situationBadgeClass,
   situationLabel,
@@ -59,6 +61,85 @@ function fmtDate(date: string | null) {
 // ---------------------------------------------------------------------------
 // Detalhe da empresa (modal)
 // ---------------------------------------------------------------------------
+
+// Link da fatura em aberto, para o admin mandar à empresa (ex.: cliente ao lado, sem acesso ao e-mail)
+function PaymentLinkBox({ invoices }: { invoices: SubscriptionInvoice[] }) {
+  const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const invoice = invoiceToShare(invoices)
+
+  if (!invoice?.invoiceUrl) {
+    return (
+      <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+        Nenhuma fatura em aberto no momento. Se acabou de criar a assinatura e o link não apareceu, use
+        &quot;Sincronizar com o Asaas&quot;.
+      </p>
+    )
+  }
+
+  const url = invoice.invoiceUrl
+  const copy = async () => {
+    setCopyError(false)
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(url)
+      ok = true
+    } catch {
+      // Navegadores que bloqueiam a área de transferência: copia selecionando o campo
+      const input = inputRef.current
+      if (input) {
+        input.focus()
+        input.select()
+        ok = document.execCommand('copy')
+      }
+    }
+    if (!ok) {
+      setCopyError(true)
+      return
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <section className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+      <p className="text-sm font-medium text-blue-900">Link de pagamento da fatura</p>
+      <p className="text-xs text-blue-900">
+        {invoiceStatusLabel(invoice.status)} · vence em {fmtDate(invoice.dueDate)} · {formatBRL(invoice.value)}
+      </p>
+      <input
+        ref={inputRef}
+        readOnly
+        aria-label="Link de pagamento"
+        value={url}
+        onFocus={(e) => e.currentTarget.select()}
+        className="w-full rounded-md border border-blue-200 bg-white px-2 py-1.5 text-xs text-gray-900"
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={copy}
+          className="inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-2 py-2 text-xs font-medium text-white hover:bg-blue-700"
+        >
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? 'Copiado' : 'Copiar link'}
+        </button>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-2 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+        >
+          <ExternalLink className="h-4 w-4" /> Abrir
+        </a>
+      </div>
+      {copyError && (
+        <p className="text-xs text-red-700">Não foi possível copiar. Selecione o link acima e copie manualmente.</p>
+      )}
+    </section>
+  )
+}
 
 function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; onClose: () => void }) {
   const { data: detail, isLoading, isError } = useSubscriptionDetail(companyId)
@@ -188,6 +269,8 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
               </div>
             )}
           </div>
+
+          {hasSubscription && <PaymentLinkBox invoices={detail.invoices} />}
 
           {/* Assinatura */}
           {hasSubscription ? (

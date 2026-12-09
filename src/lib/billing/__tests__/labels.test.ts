@@ -5,10 +5,30 @@ import {
   blockReasonLabel,
   formatBRL,
   invoiceStatusLabel,
+  invoiceToShare,
   parseMoneyInput,
   situationBadgeClass,
   situationLabel,
 } from '../labels'
+
+describe('invoiceToShare', () => {
+  const inv = (status: string, dueDate: string, invoiceUrl: string | null = `https://x/${dueDate}`) => ({
+    status,
+    dueDate,
+    invoiceUrl,
+  })
+
+  it('escolhe a fatura em aberto mais antiga com link', () => {
+    const list = [inv('PENDING', '2027-01-15'), inv('OVERDUE', '2026-12-15'), inv('PAID', '2026-11-15')]
+    expect(invoiceToShare(list)?.dueDate).toBe('2026-12-15')
+  })
+
+  it('ignora faturas sem link, pagas, canceladas ou estornadas', () => {
+    expect(invoiceToShare([inv('PENDING', '2026-12-15', null), inv('PAID', '2026-11-15')])).toBeNull()
+    expect(invoiceToShare([inv('CANCELED', '2026-12-15'), inv('REFUNDED', '2026-11-15')])).toBeNull()
+    expect(invoiceToShare([])).toBeNull()
+  })
+})
 
 describe('rótulos', () => {
   it('traduz situações, formas de cobrança e faturas', () => {

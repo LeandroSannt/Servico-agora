@@ -21,6 +21,19 @@ export const INVOICE_STATUS_LABELS: Record<string, string> = {
   REFUNDED: 'Estornada',
 }
 
+/**
+ * Fatura cujo link de pagamento o admin manda para a empresa: a mais antiga em aberto
+ * (pendente ou vencida) que tem link. Sem nenhuma, null.
+ */
+export function invoiceToShare<T extends { status: string; dueDate: string; invoiceUrl: string | null }>(
+  invoices: T[]
+): T | null {
+  const open = invoices
+    .filter((i) => (i.status === 'PENDING' || i.status === 'OVERDUE') && !!i.invoiceUrl)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  return open[0] ?? null
+}
+
 const GRAY = 'bg-gray-100 text-gray-800'
 
 const SITUATION_CLASSES: Record<string, string> = {
