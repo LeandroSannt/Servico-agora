@@ -78,11 +78,14 @@ comando `curl` e conferindo que responde 200; resposta 401 = segredo diferente d
 ### Pontos a confirmar no sandbox
 
 - `PUT /subscriptions/{id}` aceita `value` junto com `updatePendingPayments` (reajuste de valor).
-- Paginação (`offset`/`limit`/`hasMore`) em `GET /subscriptions/{id}/payments` e em
-  `GET /subscriptions?customer=`.
-- Formato da resposta da listagem de assinaturas.
-- Cancelar (`DELETE /subscriptions/{id}`) remove as cobranças pendentes no Asaas.
-- A listagem de assinaturas do cliente marca as removidas com a flag `deleted` (a adoção ignora as `deleted`).
+- Paginação de `GET /subscriptions/{id}/payments` com mais de uma página (não testado: só havia uma cobrança).
+- Cancelar (`DELETE /subscriptions/{id}`) remove as cobranças **pendentes** no Asaas (no teste de 09/12 a
+  única cobrança já estava paga e foi mantida, como esperado).
+
+Confirmado no sandbox em 09/12/2026: `GET /subscriptions?customer=` responde
+`{ object, hasMore, totalCount, limit, offset, data }`; depois do `DELETE` a assinatura fica `INACTIVE` com
+`deleted: true` e deixa de aparecer nessa listagem; criar assinatura, pagar a cobrança
+(`receiveInCash`) e "Sincronizar com o Asaas" levam a empresa de "Bloqueada" para "Em dia".
 
 ## 5. Recuperação
 
