@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PICKUP_SOON_MS, pickupState, decidePickupChange, pagedSegments } from '@/lib/orders/pickup'
+import { PICKUP_SOON_MS, pickupState, decidePickupChange, pagedSegments, toDateTimeInputValue, formatPickup } from '@/lib/orders/pickup'
 
 const now = new Date('2026-12-09T15:00:00.000Z')
 const at = (ms: number) => new Date(now.getTime() + ms).toISOString()
@@ -84,5 +84,24 @@ describe('pagedSegments', () => {
 
   it('limite exato entre segmentos', () => {
     expect(pagedSegments(2, 20, 20)).toEqual({ first: { skip: 20, take: 0 }, second: { skip: 0, take: 20 } })
+  })
+})
+
+describe('formatação da previsão (hora local)', () => {
+  // Construída em hora local: o teste vale em qualquer fuso
+  const d = new Date(2026, 11, 9, 8, 5)
+
+  it('toDateTimeInputValue gera o valor do datetime-local', () => {
+    expect(toDateTimeInputValue(d)).toBe('2026-12-09T08:05')
+    expect(toDateTimeInputValue(d.toISOString())).toBe('2026-12-09T08:05')
+  })
+
+  it('datetime-local ida e volta preserva a hora digitada', () => {
+    expect(toDateTimeInputValue(new Date('2026-12-09T08:05').toISOString())).toBe('2026-12-09T08:05')
+  })
+
+  it('formatPickup curto e longo', () => {
+    expect(formatPickup(d)).toBe('09/12 08:05')
+    expect(formatPickup(d, true)).toBe('09/12/2026 08:05')
   })
 })

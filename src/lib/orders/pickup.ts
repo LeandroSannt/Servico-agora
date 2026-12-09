@@ -58,3 +58,18 @@ export function pagedSegments(
     second: { skip: Math.max(0, offset - firstTotal), take: limit - firstTake },
   }
 }
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** Instante -> valor do <input type="datetime-local"> (YYYY-MM-DDTHH:mm, hora local). */
+export function toDateTimeInputValue(date: Date | string): string {
+  const d = new Date(date)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** "dd/mm HH:mm" (ou "dd/mm/aaaa HH:mm" com withYear), em hora local. */
+export function formatPickup(date: Date | string, withYear = false): string {
+  const d = new Date(date)
+  const day = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}${withYear ? `/${d.getFullYear()}` : ''}`
+  return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
