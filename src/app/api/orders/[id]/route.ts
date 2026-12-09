@@ -16,6 +16,7 @@ import { orderTotalFor } from '@/lib/vip'
 import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { loadOrderEquipmentKm, syncOrderMaintenance } from '@/lib/strava/order-maintenance'
 import { markOrderPaid } from '@/lib/orders/mark-paid'
+import { cancelOpenCharge } from '@/lib/payments/order-charge'
 
 const isDone = (status: string) => status === 'FINISHED' || status === 'PAID'
 
@@ -152,7 +153,9 @@ export async function PATCH(
     if (status === 'PAID') {
       // Baixa manual: função compartilhada com o webhook do gateway (transação, manutenção, recibo).
       // O km confirmado no balcão vale sobre o sugerido do Strava.
-      await markOrderPaid(id, { method: 'MANUAL', completion: { kmByEquipment: equipmentKm, recommendations } })
+      const { changed } = await markOrderPaid(id, { method: 'MANUAL', completion: { kmByEquipment: equipmentKm, recommendations } })
+      // Baixa manual que mudou a OS: a cobrança online aberta perde o sentido
+      if (changed) await cancelOpenCharge(id)
       order = await prisma.serviceOrder.findUniqueOrThrow({ where: { id }, include: orderInclude })
     } else {
       // Ao concluir a OS: grava o km de cada bike e zera os componentes que os serviços renovam.

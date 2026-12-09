@@ -1,0 +1,284 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const m = vi.hoisted(() => ({
+  orderFind: vi.fn(),
+  payFindMany: vi.fn(),
+  payFindFirst: vi.fn(),
+  payCreate: vi.fn(),
+  payUpdate: vi.fn(),
+  clientUpdate: vi.fn(),
+  loadGatewayView: vi.fn(),
+  companyAsaasClient: vi.fn(),
+  asaas: {
+    createCustomer: vi.fn(),
+    createPayment: vi.fn(),
+    getPixQrCode: vi.fn(),
+    cancelPayment: vi.fn(),
+    cancelInstallment: vi.fn(),
+  },
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  default: {
+    serviceOrder: { findUnique: m.orderFind },
+    orderPayment: { findMany: m.payFindMany, findFirst: m.payFindFirst, create: m.payCreate, update: m.payUpdate },
+    client: { update: m.clientUpdate },
+  },
+}))
+vi.mock('@/lib/payments/gateway', () => ({
+  loadGatewayView: m.loadGatewayView,
+  companyAsaasClient: m.companyAsaasClient,
+}))
+
+import {
+  paymentBlockState,
+  createOrderCharge,
+  cancelOpenCharge,
+  installmentValue,
+  dueDateFrom,
+  ChargeError,
+} from '../order-charge'
+
+const VALID_CPF = '529.982.247-25'
+
+function order(over: Record<string, unknown> = {}) {
+  return {
+    id: 'o1',
+    orderNumber: '0042',
+    status: 'FINISHED',
+    isVipOrder: false,
+    totalAmount: 80,
+    paidAt: null,
+    paymentMethod: null,
+    store: { name: 'Loja Centro', companyId: 'c1' },
+    client: { id: 'cl1', name: 'Ana', document: VALID_CPF, asaasCustomerId: 'cus_1' },
+    ...over,
+  }
+}
+
+function pay(over: Record<string, unknown> = {}) {
+  return {
+    id: 'p1',
+    companyId: 'c1',
+    orderId: 'o1',
+    method: 'PIX',
+    status: 'PENDING',
+    value: 80,
+    installmentCount: 1,
+    asaasPaymentId: 'pay_1',
+    asaasInstallmentId: null,
+    openForOrderId: 'o1',
+    invoiceUrl: 'https://asaas/i/1',
+    pixPayload: 'PAYLOAD',
+    pixImage: 'IMG',
+    pixExpiresAt: new Date('2026-12-12T23:59:59Z'),
+    paidAt: null,
+    alert: null,
+    ...over,
+  }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  m.orderFind.mockResolvedValue(order())
+  m.payFindMany.mockResolvedValue([])
+  m.payFindFirst.mockResolvedValue(null)
+  m.loadGatewayView.mockResolvedValue({ status: 'ATIVO', maxInstallments: 3 })
+  m.companyAsaasClient.mockResolvedValue(m.asaas)
+  m.asaas.createCustomer.mockResolvedValue({ id: 'cus_new' })
+  m.asaas.createPayment.mockResolvedValue({ id: 'pay_new', installment: null, invoiceUrl: 'https://asaas/i/new' })
+  m.asaas.getPixQrCode.mockResolvedValue({ encodedImage: 'IMG', payload: 'PAYLOAD', expirationDate: '2026-12-12 23:59:59' })
+  m.payCreate.mockImplementation(async ({ data }) => pay({ id: 'p_new', ...data }))
+  m.payUpdate.mockResolvedValue({})
+})
+
+describe('paymentBlockState', () => {
+  it('OS em andamento não está disponível', async () => {
+    m.orderFind.mockResolvedValue(order({ status: 'IN_PROGRESS' }))
+    const s = await paymentBlockState('o1')
+    expect(s.available).toBe(false)
+    expect(s.reason).toBe('NAO_FINALIZADA')
+  })
+
+  it('VIP, sem valor e gateway inativo', async () => {
+    m.orderFind.mockResolvedValue(order({ isVipOrder: true }))
+    expect((await paymentBlockState('o1')).reason).toBe('VIP')
+    m.orderFind.mockResolvedValue(order({ totalAmount: 0 }))
+    expect((await paymentBlockState('o1')).reason).toBe('SEM_VALOR')
+    m.orderFind.mockResolvedValue(order())
+    m.loadGatewayView.mockResolvedValue({ status: 'AGUARDANDO_CHAVE', maxInstallments: 3 })
+    expect((await paymentBlockState('o1')).reason).toBe('GATEWAY_INATIVO')
+  })
+
+  it('OS paga: PAGA com dados do pagamento e alertas', async () => {
+    const paidAt = new Date('2026-12-09T10:00:00Z')
+    m.orderFind.mockResolvedValue(order({ status: 'PAID', paidAt, paymentMethod: 'MANUAL' }))
+    m.payFindMany.mockResolvedValue([pay({ openForOrderId: null, status: 'PAID', alert: 'DUPLICIDADE' }), pay({ id: 'p2', openForOrderId: null })])
+    const s = await paymentBlockState('o1')
+    expect(s.available).toBe(false)
+    expect(s.reason).toBe('PAGA')
+    expect(s.paid).toEqual({ paidAt: paidAt.toISOString(), method: 'MANUAL' })
+    expect(s.alerts).toEqual(['DUPLICIDADE'])
+  })
+
+  it('disponível devolve cobrança aberta e se precisa de documento', async () => {
+    m.orderFind.mockResolvedValue(order({ client: { id: 'cl1', name: 'Ana', document: null, asaasCustomerId: null } }))
+    m.payFindMany.mockResolvedValue([pay({ installmentCount: 1 })])
+    const s = await paymentBlockState('o1')
+    expect(s.available).toBe(true)
+    expect(s.reason).toBeNull()
+    expect(s.needsDocument).toBe(true)
+    expect(s.maxInstallments).toBe(3)
+    expect(s.charge?.pixPayload).toBe('PAYLOAD')
+  })
+
+  it('total mudou: cancela a cobrança aberta e devolve charge null', async () => {
+    m.orderFind.mockResolvedValue(order({ totalAmount: 105.9 }))
+    m.payFindMany.mockResolvedValue([pay({ value: 80 })])
+    const s = await paymentBlockState('o1')
+    expect(s.charge).toBeNull()
+    expect(m.asaas.cancelPayment).toHaveBeenCalledWith('pay_1')
+    expect(m.payUpdate).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { status: 'CANCELED', openForOrderId: null } })
+  })
+})
+
+describe('createOrderCharge', () => {
+  const noDoc = () =>
+    m.orderFind.mockResolvedValue(order({ client: { id: 'cl1', name: 'Ana', document: null, asaasCustomerId: null } }))
+
+  it('sem documento: DOCUMENTO_INVALIDO', async () => {
+    noDoc()
+    await expect(createOrderCharge('o1', { method: 'PIX' })).rejects.toMatchObject({ code: 'DOCUMENTO_INVALIDO' })
+  })
+
+  it('documento inválido: nada é chamado nem gravado', async () => {
+    noDoc()
+    const err = await createOrderCharge('o1', { method: 'PIX', document: '111.111.111-11' }).catch((e) => e)
+    expect(err).toBeInstanceOf(ChargeError)
+    expect(err.code).toBe('DOCUMENTO_INVALIDO')
+    expect(err.message).toBe('CPF ou CNPJ inválido')
+    expect(m.asaas.createCustomer).not.toHaveBeenCalled()
+    expect(m.asaas.createPayment).not.toHaveBeenCalled()
+    expect(m.clientUpdate).not.toHaveBeenCalled()
+  })
+
+  it('OS indisponível: INDISPONIVEL', async () => {
+    m.orderFind.mockResolvedValue(order({ status: 'IN_PROGRESS' }))
+    const err = await createOrderCharge('o1', { method: 'PIX' }).catch((e) => e)
+    expect(err.code).toBe('INDISPONIVEL')
+    expect(err.message).toBe('Pagamento online indisponível para esta OS')
+  })
+
+  it('Pix: cria cliente Asaas, grava documento e cobrança', async () => {
+    noDoc()
+    const v = await createOrderCharge('o1', { method: 'PIX', document: VALID_CPF })
+    expect(m.asaas.createCustomer).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ana', cpfCnpj: '52998224725' }))
+    expect(m.clientUpdate).toHaveBeenCalledWith({
+      where: { id: 'cl1' },
+      data: { document: '52998224725', asaasCustomerId: 'cus_new' },
+    })
+    const arg = m.asaas.createPayment.mock.calls[0][0]
+    expect(arg).toMatchObject({
+      customer: 'cus_new',
+      billingType: 'PIX',
+      value: 80,
+      externalReference: 'o1',
+      description: 'OS Nº 0042 - Loja Centro',
+    })
+    expect(arg.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(m.payCreate.mock.calls[0][0].data).toMatchObject({
+      companyId: 'c1',
+      orderId: 'o1',
+      method: 'PIX',
+      value: 80,
+      pixPayload: 'PAYLOAD',
+      openForOrderId: 'o1',
+      asaasPaymentId: 'pay_new',
+    })
+    expect(v.pixPayload).toBe('PAYLOAD')
+  })
+
+  it('cliente já cadastrado no Asaas não é recriado nem tem documento sobrescrito', async () => {
+    await createOrderCharge('o1', { method: 'PIX', document: '000' })
+    expect(m.asaas.createCustomer).not.toHaveBeenCalled()
+    expect(m.clientUpdate).not.toHaveBeenCalled()
+    expect(m.asaas.createPayment.mock.calls[0][0].customer).toBe('cus_1')
+  })
+
+  it('segunda chamada igual devolve a cobrança aberta sem criar outra', async () => {
+    m.payFindMany.mockResolvedValue([pay()])
+    const v = await createOrderCharge('o1', { method: 'PIX' })
+    expect(v.id).toBe('p1')
+    expect(m.asaas.createPayment).not.toHaveBeenCalled()
+  })
+
+  it('criação concorrente (P2002): devolve a vencedora e cancela a recém criada', async () => {
+    m.payCreate.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    m.payFindFirst.mockResolvedValue(pay({ id: 'winner' }))
+    const v = await createOrderCharge('o1', { method: 'PIX' })
+    expect(v.id).toBe('winner')
+    expect(m.asaas.cancelPayment).toHaveBeenCalledWith('pay_new')
+  })
+
+  it('troca Pix por cartão 3x: cancela antes de criar, com totalValue', async () => {
+    m.payFindMany.mockResolvedValue([pay()])
+    m.asaas.createPayment.mockResolvedValue({ id: 'pay_c1', installment: 'ins_1', invoiceUrl: 'u' })
+    const v = await createOrderCharge('o1', { method: 'CREDIT_CARD', installments: 3 })
+    const cancelOrder = m.asaas.cancelPayment.mock.invocationCallOrder[0]
+    expect(cancelOrder).toBeLessThan(m.asaas.createPayment.mock.invocationCallOrder[0])
+    const arg = m.asaas.createPayment.mock.calls[0][0]
+    expect(arg).toMatchObject({ billingType: 'CREDIT_CARD', installmentCount: 3, totalValue: 80 })
+    expect(arg.value).toBeUndefined()
+    expect(m.asaas.getPixQrCode).not.toHaveBeenCalled()
+    expect(m.payCreate.mock.calls[0][0].data).toMatchObject({ asaasInstallmentId: 'ins_1', installmentCount: 3 })
+    expect(v.installmentValue).toBe(26.66)
+  })
+
+  it('parcelas acima do máximo: PARCELAS_INVALIDAS', async () => {
+    const err = await createOrderCharge('o1', { method: 'CREDIT_CARD', installments: 5 }).catch((e) => e)
+    expect(err.code).toBe('PARCELAS_INVALIDAS')
+    expect(err.message).toBe('Número de parcelas inválido')
+    expect(m.asaas.createPayment).not.toHaveBeenCalled()
+  })
+
+  it('falha do Asaas propaga e não grava cobrança', async () => {
+    m.asaas.createPayment.mockRejectedValue(new Error('asaas fora'))
+    await expect(createOrderCharge('o1', { method: 'PIX' })).rejects.toThrow('asaas fora')
+    expect(m.payCreate).not.toHaveBeenCalled()
+  })
+})
+
+describe('cancelOpenCharge', () => {
+  it('usa cancelInstallment quando há parcelamento', async () => {
+    m.payFindFirst.mockResolvedValue(pay({ asaasInstallmentId: 'ins_1' }))
+    await cancelOpenCharge('o1')
+    expect(m.asaas.cancelInstallment).toHaveBeenCalledWith('ins_1')
+    expect(m.payUpdate).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { status: 'CANCELED', openForOrderId: null } })
+  })
+
+  it('erro do Asaas é só logado e a cobrança local é cancelada', async () => {
+    m.payFindFirst.mockResolvedValue(pay())
+    m.asaas.cancelPayment.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }))
+    await expect(cancelOpenCharge('o1')).resolves.toBeUndefined()
+    expect(m.payUpdate).toHaveBeenCalled()
+  })
+
+  it('sem cobrança aberta não faz nada', async () => {
+    await cancelOpenCharge('o1')
+    expect(m.asaas.cancelPayment).not.toHaveBeenCalled()
+  })
+})
+
+describe('puras', () => {
+  it('installmentValue arredonda para baixo em centavos', () => {
+    expect(installmentValue(100, 3)).toBe(33.33)
+    expect(installmentValue(80, 1)).toBe(80)
+  })
+
+  it('dueDateFrom usa America/Sao_Paulo + 3 dias', () => {
+    // 01:00 UTC de 10/12 ainda é 09/12 em São Paulo
+    expect(dueDateFrom(new Date('2026-12-10T01:00:00Z'))).toBe('2026-12-12')
+    expect(dueDateFrom(new Date('2026-12-30T12:00:00Z'))).toBe('2027-01-02')
+  })
+})
