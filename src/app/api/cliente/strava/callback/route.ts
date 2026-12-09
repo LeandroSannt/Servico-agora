@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import prisma from '@/lib/prisma'
-import { exchangeCodeForTokens } from '@/lib/strava/api'
+import { exchangeCodeForTokens, isAthleteLimitError, revokeStravaAuthorization } from '@/lib/strava/api'
 import { createClientSession, getLoggedClientId } from '@/lib/strava/session'
 import { requestBaseUrl } from '@/lib/strava/request-base-url'
 import { decideStravaLink } from '@/lib/strava/strava-link'
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   // Quem já está logado (entrou com email e senha) está vinculando o Strava ao próprio cadastro:
   // o resultado volta para o painel, não para a tela de login
   const loggedClientId = await getLoggedClientId()
-  const fail = (loginError: string, panelResult: 'denied' | 'error' = 'error') =>
+  const fail = (loginError: string, panelResult: 'denied' | 'error' | 'athlete_limit' = 'error') =>
     NextResponse.redirect(
       loggedClientId ? `${baseUrl}/cliente?strava=${panelResult}` : `${baseUrl}/cliente/login?error=${loginError}`
     )
@@ -53,6 +53,15 @@ export async function GET(request: NextRequest) {
         select: { id: true, stravaAthleteId: true },
       })
       const outcome = decideStravaLink(logged, athleteId, client?.id ?? null)
+      if (outcome === 'other_account') {
+        // Essa conta do Strava não é de ninguém aqui e não vai ser vinculada: devolve a vaga.
+        // Em 'in_use' não revoga, porque a revogação derrubaria o cliente que já usa essa conta.
+        await revokeStravaAuthorization({
+          accessToken: tokens.access_token,
+          refreshToken: tokens.refresh_token,
+          expiresAt: new Date(tokens.expires_at * 1000),
+        }).catch((err) => console.error('Strava deauthorize failed for unlinked athlete', athleteId, err))
+      }
       if (outcome !== 'link') return NextResponse.redirect(`${baseUrl}/cliente?strava=${outcome}`)
 
       await prisma.client.update({
@@ -88,6 +97,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.redirect(`${baseUrl}/cliente/vincular`)
   } catch (err) {
+    if (isAthleteLimitError(err)) {
+      console.error('Strava: limite de atletas conectados do app atingido')
+      return fail('athlete_limit', 'athlete_limit')
+    }
     console.error('Strava OAuth callback error:', err)
     return fail('token_exchange')
   }
