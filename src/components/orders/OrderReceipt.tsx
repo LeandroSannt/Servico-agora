@@ -51,7 +51,7 @@ export default function OrderReceipt({ order, hideClientPhone = false, hideValue
   const subtotal = receiptSubtotal(lines)
   const total = Number(order.totalAmount)
   const discountPct = order.isVipOrder ? 0 : normalizeDiscount(order.discountPercent)
-  const equipments = orderEquipmentNames(order.services)
+  const equipments = orderEquipmentNames(order.services, order.products ?? [])
 
   return (
     <div className="overflow-hidden rounded-md border border-blue-600 bg-white text-[13px] leading-snug text-gray-900">

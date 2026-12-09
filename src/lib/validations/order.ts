@@ -33,6 +33,11 @@ export const orderProductSchema = z.object({
     .transform((v) => Math.round(v * 100) / 100),
   productId: z.string().min(1).optional(),
   saveToCatalog: z.boolean().optional(),
+  // Equipamentos do cliente para os quais o produto foi vendido (sem duplicados)
+  equipmentIds: z
+    .array(z.string().min(1))
+    .transform((ids) => Array.from(new Set(ids)))
+    .optional(),
 })
 
 // Desconto em %: 0 a 100, arredondado a 2 casas (coluna Decimal(5,2))

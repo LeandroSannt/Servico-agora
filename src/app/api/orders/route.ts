@@ -14,8 +14,9 @@ import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS
 import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
-import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
+import { createOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { pagedSegments } from '@/lib/orders/pickup'
+import { orderSearchWhere } from '@/lib/orders/search'
 
 // GET /api/orders - Listar ordens de serviço
 export async function GET(request: NextRequest) {
@@ -64,12 +65,9 @@ export async function GET(request: NextRequest) {
       where.clientId = clientId
     }
 
-    if (search) {
-      where.OR = [
-        { orderNumber: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-        { client: { name: { contains: search, mode: 'insensitive' } } },
-      ]
+    const searchWhere = orderSearchWhere(search)
+    if (searchWhere) {
+      where.OR = searchWhere.OR
     }
 
     // Filtro por período
@@ -262,20 +260,14 @@ export async function POST(request: NextRequest) {
       })
       await lockAndValidateOrderEquipments(tx, {
         clientId: validatedData.clientId,
-        items: validatedData.services,
+        items: [...validatedData.services, ...validatedData.products],
       })
       await createOrderItemsWithPackages(tx, {
         orderId: created.id,
         clientId: validatedData.clientId,
         items: validatedData.services,
       })
-      const resolved = await resolveOrderProducts(tx, validatedData.storeId, validatedData.products)
-      for (const p of resolved) {
-        // Um a um: a ordem de exibição é createdAt+id, como nos itens de serviço
-        await tx.orderProduct.create({
-          data: { orderId: created.id, name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, productId: p.productId },
-        })
-      }
+      await createOrderProducts(tx, { orderId: created.id, storeId: validatedData.storeId, products: validatedData.products })
       return tx.serviceOrder.findUniqueOrThrow({
         where: { id: created.id },
         include: {

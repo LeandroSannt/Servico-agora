@@ -58,7 +58,14 @@ interface OrderFormProps {
       service?: { price: number | string } | null
       equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
     }[]
-    products?: { id: string; name: string; quantity: number; unitPrice: number | string; productId?: string | null }[]
+    products?: {
+      id: string
+      name: string
+      quantity: number
+      unitPrice: number | string
+      productId?: string | null
+      equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
+    }[]
   } | null
   onSuccess: () => void
   onCancel: () => void
@@ -137,6 +144,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         quantity: p.quantity,
         unitPrice: Number(p.unitPrice),
         productId: p.productId ?? undefined,
+        equipmentIds: p.equipments?.map((e) => e.equipment.id) ?? [],
       })),
       discountPercent: normalizeDiscount(order?.discountPercent),
     },
@@ -161,7 +169,9 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   })
   // Equipamentos já vinculados à OS ao abrir: seguem visíveis (mesmo arquivados) após desmarcar
   const initialEquipmentIds = useRef(
-    (order?.services ?? []).flatMap((s) => s.equipments?.map((e) => e.equipment.id) ?? [])
+    [...(order?.services ?? []), ...(order?.products ?? [])].flatMap(
+      (s) => s.equipments?.map((e) => e.equipment.id) ?? []
+    )
   )
   // Km e componentes vencidos das bikes com Strava (vazio para cliente sem bike vinculada)
   const { data: clientMaintenance = [] } = useClientMaintenance(clientId)
@@ -222,6 +232,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
     toggledLineKeys.current.clear()
     pendingDefaultLineKeys.current.clear()
     items.forEach((_, i) => setValue(`services.${i}.equipmentIds`, []))
+    ;(getValues('products') ?? []).forEach((_, i) => setValue(`products.${i}.equipmentIds`, []))
   }
 
   // Serviço do catálogo escolhido antes de os saldos chegarem: aplica o padrão uma vez quando
@@ -469,6 +480,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           unitPrice: Number(p.unitPrice) || 0,
           productId: p.productId || undefined,
           saveToCatalog: p.productId ? undefined : p.saveToCatalog === true,
+          equipmentIds: p.equipmentIds ?? [],
         })),
       }
 
@@ -927,6 +939,22 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         watch={watch}
         setValue={setValue}
         showValues={showValues}
+        renderEquipmentPicker={(index) => (
+          <Controller
+            control={control}
+            name={`products.${index}.equipmentIds`}
+            render={({ field: f }) => (
+              <EquipmentPicker
+                equipments={clientEquipments}
+                value={f.value ?? []}
+                onChange={f.onChange}
+                hasClient={!!clientId}
+                initialIds={initialEquipmentIds.current}
+                loading={equipmentsLoading || equipmentsArePlaceholder}
+              />
+            )}
+          />
+        )}
       />
 
       {/* Total (oculto para o Funcionário) */}

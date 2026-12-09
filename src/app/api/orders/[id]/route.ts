@@ -13,7 +13,7 @@ import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS
 import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
-import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
+import { createOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { loadOrderEquipmentKm, syncOrderMaintenance } from '@/lib/strava/order-maintenance'
 
 const isDone = (status: string) => status === 'FINISHED' || status === 'PAID'
@@ -343,15 +343,15 @@ export async function PUT(
       })
       // Vínculos atuais ANTES do deleteMany (a cascata os apaga): arquivados já vinculados
       // continuam aceitos na edição
-      const linked = await tx.orderServiceEquipment.findMany({
-        where: { orderService: { orderId: id } },
-        select: { equipmentId: true },
-      })
+      const [linked, linkedByProducts] = await Promise.all([
+        tx.orderServiceEquipment.findMany({ where: { orderService: { orderId: id } }, select: { equipmentId: true } }),
+        tx.orderProductEquipment.findMany({ where: { orderProduct: { orderId: id } }, select: { equipmentId: true } }),
+      ])
       // O cliente da OS não muda na edição: valida sempre contra o cliente gravado
       await lockAndValidateOrderEquipments(tx, {
         clientId: existingOrder.clientId,
-        items: validatedData.services,
-        alreadyLinked: new Set(linked.map((l) => l.equipmentId)),
+        items: [...validatedData.services, ...validatedData.products],
+        alreadyLinked: new Set([...linked, ...linkedByProducts].map((l) => l.equipmentId)),
       })
       await tx.orderService.deleteMany({ where: { orderId: id } })
       await createOrderItemsWithPackages(tx, {
@@ -360,12 +360,7 @@ export async function PUT(
         items: validatedData.services,
       })
       await tx.orderProduct.deleteMany({ where: { orderId: id } })
-      const resolved = await resolveOrderProducts(tx, existingOrder.storeId, validatedData.products)
-      for (const p of resolved) {
-        await tx.orderProduct.create({
-          data: { orderId: id, name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, productId: p.productId },
-        })
-      }
+      await createOrderProducts(tx, { orderId: id, storeId: existingOrder.storeId, products: validatedData.products })
       // OS já concluída: as trocas de componente acompanham as linhas de serviço editadas
       if (isDone(existingOrder.status)) await syncOrderMaintenance(tx, id)
       return tx.serviceOrder.findUniqueOrThrow({

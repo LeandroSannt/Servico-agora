@@ -37,6 +37,15 @@ describe('orderEquipmentNames', () => {
     ]
     expect(orderEquipmentNames(services)).toEqual(['Split sala', 'Split quarto'])
   })
+
+  it('junta os equipamentos dos produtos aos dos serviços, sem repetir', () => {
+    const services = [{ equipments: [{ equipment: { id: '1', name: 'BMC' } }] }]
+    const products = [
+      { equipments: [{ equipment: { id: '1', name: 'BMC' } }, { equipment: { id: '2', name: 'Canyon' } }] },
+      { equipments: null },
+    ]
+    expect(orderEquipmentNames(services, products)).toEqual(['BMC', 'Canyon'])
+  })
 })
 
 describe('summarizeNames', () => {

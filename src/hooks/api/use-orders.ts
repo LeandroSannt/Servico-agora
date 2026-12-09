@@ -26,7 +26,13 @@ interface Order {
   store: { id: string; name: string }
   createdBy: { id: string; name: string } | null
   services: OrderService[]
-  products?: { id: string; name: string; quantity: number; unitPrice: number | string }[]
+  products?: {
+    id: string
+    name: string
+    quantity: number
+    unitPrice: number | string
+    equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
+  }[]
   createdAt: string
   updatedAt: string
   pickupAt?: string | null

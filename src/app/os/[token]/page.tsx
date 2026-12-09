@@ -94,6 +94,7 @@ export default async function PublicOrderPage({ params }: Props) {
       name: p.name,
       quantity: p.quantity,
       unitPrice: Number(p.unitPrice),
+      equipments: p.equipments.map((e) => ({ equipment: { id: e.equipment.id, name: e.equipment.name } })),
     })),
   }
 
