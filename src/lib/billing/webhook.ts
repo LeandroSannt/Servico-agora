@@ -26,15 +26,23 @@ export function invoiceChange(
   current: InvoiceStatus | null,
   now: Date
 ): InvoiceChange | null {
-  void payment
   // Fatura paga só muda com estorno (eventos atrasados não a desfazem)
   if (current === 'PAID') {
     return event === 'PAYMENT_REFUNDED' ? { status: 'REFUNDED', paidAt: null } : null
   }
   switch (event) {
     case 'PAYMENT_CREATED':
+      // Evento atrasado não pode rebaixar uma fatura já conhecida (ex.: vencida → pendente)
+      return current === null ? { status: 'PENDING', paidAt: null } : null
     case 'PAYMENT_RESTORED':
       return { status: 'PENDING', paidAt: null }
+    case 'PAYMENT_UPDATED': {
+      // Mudança de vencimento/valor: reflete a situação atual da cobrança. Cancelada e estornada
+      // só mudam pelos próprios eventos.
+      if (current === 'CANCELED' || current === 'REFUNDED') return null
+      const status = invoiceStatusFromPayment(payment.status)
+      return { status, paidAt: status === 'PAID' ? now : null }
+    }
     case 'PAYMENT_CONFIRMED':
     case 'PAYMENT_RECEIVED':
       return { status: 'PAID', paidAt: now }
@@ -45,7 +53,7 @@ export function invoiceChange(
     case 'PAYMENT_REFUNDED':
       return { status: 'REFUNDED', paidAt: null }
     default:
-      // PAYMENT_UPDATED e eventos desconhecidos não mudam a situação
+      // Eventos desconhecidos não mudam a situação
       return null
   }
 }

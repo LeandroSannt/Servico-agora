@@ -24,8 +24,20 @@ describe('invoiceChange', () => {
     expect(invoiceChange('PAYMENT_CREATED', p, null, now)).toEqual({ status: 'PENDING', paidAt: null })
     expect(invoiceChange('PAYMENT_OVERDUE', p, null, now)).toEqual({ status: 'OVERDUE', paidAt: null })
   })
-  it('atualização não muda a situação; restaurar e confirmar sobre estados não pagos', () => {
-    expect(invoiceChange('PAYMENT_UPDATED', p, 'PENDING', now)).toBeNull()
+  it('CREATED atrasado não rebaixa fatura já conhecida', () => {
+    for (const cur of ['OVERDUE', 'PENDING', 'CANCELED', 'REFUNDED'] as const)
+      expect(invoiceChange('PAYMENT_CREATED', p, cur, now)).toBeNull()
+  })
+  it('UPDATED reflete o status da cobrança (vencimento movido para o futuro tira de vencida)', () => {
+    expect(invoiceChange('PAYMENT_UPDATED', p, 'OVERDUE', now)).toEqual({ status: 'PENDING', paidAt: null })
+    expect(invoiceChange('PAYMENT_UPDATED', { ...p, status: 'OVERDUE' }, 'PENDING', now)).toEqual({ status: 'OVERDUE', paidAt: null })
+    expect(invoiceChange('PAYMENT_UPDATED', { ...p, status: 'RECEIVED' }, 'OVERDUE', now)).toEqual({ status: 'PAID', paidAt: now })
+  })
+  it('UPDATED não mexe em cancelada, estornada nem paga', () => {
+    for (const cur of ['CANCELED', 'REFUNDED', 'PAID'] as const)
+      expect(invoiceChange('PAYMENT_UPDATED', p, cur, now)).toBeNull()
+  })
+  it('restaurar e confirmar sobre estados não pagos', () => {
     expect(invoiceChange('PAYMENT_RESTORED', p, 'CANCELED', now)).toEqual({ status: 'PENDING', paidAt: null })
     expect(invoiceChange('PAYMENT_CONFIRMED', p, 'REFUNDED', now)).toEqual({ status: 'PAID', paidAt: now })
   })
