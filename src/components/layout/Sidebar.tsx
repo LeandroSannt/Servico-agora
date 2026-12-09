@@ -17,6 +17,7 @@ import {
   ChevronDown,
   LogOut,
   MessageSquare,
+  CreditCard,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -105,6 +106,12 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           href: '/admin/companies',
           label: 'Empresas',
           icon: <Building2 className="w-5 h-5" />,
+          roles: ['SUPER_ADMIN'],
+        },
+        {
+          href: '/admin/assinaturas',
+          label: 'Assinaturas',
+          icon: <CreditCard className="w-5 h-5" />,
           roles: ['SUPER_ADMIN'],
         },
         {

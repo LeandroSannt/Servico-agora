@@ -59,7 +59,7 @@ export const authConfig: NextAuthConfig = {
       }
 
       // Verificar rotas de SUPER_ADMIN
-      const superAdminRoutes = ['/admin/companies']
+      const superAdminRoutes = ['/admin/companies', '/admin/assinaturas']
       const isSuperAdminRoute = superAdminRoutes.some((route) =>
         nextUrl.pathname.startsWith(route)
       )
