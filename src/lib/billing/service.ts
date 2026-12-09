@@ -2,6 +2,7 @@ import type { InvoiceStatus } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { platformAsaas } from '@/lib/asaas/client'
 import { AsaasError } from '@/lib/asaas/types'
+import { SUBSCRIPTION_CYCLES } from '@/lib/asaas/types'
 import type { SubscriptionCycle } from '@/lib/asaas/types'
 import { graceDays, nextDueDate, todayInSaoPaulo } from './dates'
 import { billingState } from './state'
@@ -200,9 +201,16 @@ export async function createSubscription(
           externalReference: companyId,
         })
       ).id
+    // Ao adotar, grava o valor e o ciclo que o Asaas de fato cobra (podem diferir do pedido)
+    const adopted = active
+      ? {
+          monthlyValue: active.value,
+          ...(SUBSCRIPTION_CYCLES.includes(active.cycle as SubscriptionCycle) ? { cycle: active.cycle } : {}),
+        }
+      : {}
     await tx.companySubscription.update({
       where: { id: row.id },
-      data: { asaasSubscriptionId: subscriptionId, canceledAt: null },
+      data: { asaasSubscriptionId: subscriptionId, canceledAt: null, ...adopted },
     })
   })
 

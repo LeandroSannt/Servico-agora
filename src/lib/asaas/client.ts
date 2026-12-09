@@ -24,6 +24,7 @@ export interface AsaasSubscriptionSummary {
   status: string // ACTIVE, INACTIVE, EXPIRED
   value: number
   nextDueDate: string
+  cycle?: string
   deleted?: boolean
 }
 

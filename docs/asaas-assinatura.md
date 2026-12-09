@@ -1,6 +1,8 @@
 # Ativação da assinatura das empresas (Asaas)
 
-Guia para o dono da plataforma ativar a cobrança mensal das empresas em produção.
+Guia para o dono da plataforma ativar a cobrança das assinaturas das empresas em produção.
+Cada assinatura tem o seu ciclo (mensal, trimestral, semestral ou anual) e o valor de cada cobrança,
+escolhidos ao criá-la; para trocar o ciclo, cancele e crie de novo.
 Deploy, `.env` da VPS e comandos do Docker: veja [`deploy/README.md`](../deploy/README.md).
 
 ## 1. No Asaas

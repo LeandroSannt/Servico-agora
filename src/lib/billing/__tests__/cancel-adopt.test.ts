@@ -73,13 +73,14 @@ describe('createSubscription: adoção', () => {
     asaas.listCustomerSubscriptions.mockResolvedValue([
       { id: 'sub_del', status: 'ACTIVE', deleted: true, value: 1, nextDueDate: '2026-12-10' },
       { id: 'sub_off', status: 'INACTIVE', value: 1, nextDueDate: '2026-12-10' },
-      { id: 'sub_ok', status: 'ACTIVE', deleted: false, value: 1, nextDueDate: '2026-12-10' },
+      { id: 'sub_ok', status: 'ACTIVE', deleted: false, value: 1, nextDueDate: '2026-12-10', cycle: 'MONTHLY' },
     ])
     await createSubscription('c1', input)
     expect(asaas.createSubscription).not.toHaveBeenCalled()
+    // grava o que o Asaas cobra (mensal, R$ 1), não o pedido (anual, R$ 100)
     expect(prismaMock.companySubscription.update).toHaveBeenCalledWith({
       where: { id: 's1' },
-      data: { asaasSubscriptionId: 'sub_ok', canceledAt: null },
+      data: { asaasSubscriptionId: 'sub_ok', canceledAt: null, monthlyValue: 1, cycle: 'MONTHLY' },
     })
   })
 
