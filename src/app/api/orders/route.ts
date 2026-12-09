@@ -16,6 +16,7 @@ import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
 import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { pagedSegments } from '@/lib/orders/pickup'
+import { orderSearchWhere } from '@/lib/orders/search'
 
 // GET /api/orders - Listar ordens de serviço
 export async function GET(request: NextRequest) {
@@ -64,12 +65,9 @@ export async function GET(request: NextRequest) {
       where.clientId = clientId
     }
 
-    if (search) {
-      where.OR = [
-        { orderNumber: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-        { client: { name: { contains: search, mode: 'insensitive' } } },
-      ]
+    const searchWhere = orderSearchWhere(search)
+    if (searchWhere) {
+      where.OR = searchWhere.OR
     }
 
     // Filtro por período

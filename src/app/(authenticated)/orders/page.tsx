@@ -294,7 +294,7 @@ export default function OrdersPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
             <Input
               type="search"
-              placeholder="Buscar por número ou cliente..."
+              placeholder="Buscar por número, cliente ou equipamento..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-10"
