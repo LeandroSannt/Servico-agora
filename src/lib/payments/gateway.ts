@@ -137,6 +137,37 @@ async function tryDeleteWebhook(client: AsaasClient, webhookId: string, companyI
   }
 }
 
+// Cobranças abertas morrem com a chave: cancela no Asaas com a chave antiga (falha só logada)
+// e fecha as linhas locais para a OS poder gerar outra
+async function cancelPendingCharges(companyId: string, oldClient: AsaasClient | null) {
+  const pending = await prisma.orderPayment.findMany({
+    where: { companyId, status: 'PENDING' },
+    select: { id: true, orderId: true, asaasPaymentId: true, asaasInstallmentId: true },
+  })
+  for (const p of pending) {
+    if (oldClient) {
+      try {
+        if (p.asaasInstallmentId) await oldClient.cancelInstallment(p.asaasInstallmentId)
+        else if (p.asaasPaymentId) await oldClient.cancelPayment(p.asaasPaymentId)
+      } catch (e) {
+        console.error(`[gateway] falha ao cancelar cobrança da OS ${p.orderId} no Asaas (status ${errStatus(e)})`)
+      }
+    }
+    await prisma.orderPayment.updateMany({
+      where: { id: p.id, status: 'PENDING' },
+      data: { status: 'CANCELED', openForOrderId: null },
+    })
+  }
+}
+
+function safeDecrypt(stored: string): string | null {
+  try {
+    return decryptSecret(stored)
+  } catch {
+    return null
+  }
+}
+
 export async function connectGatewayKey(
   companyId: string,
   input: { apiKey?: string; maxInstallments: number }
@@ -159,6 +190,17 @@ export async function connectGatewayKey(
   const client = clientFor(apiKey)
   await client.checkAccess()
   const hook = await createCompanyWebhook(client, target)
+
+  // Chave trocada (outra conta Asaas): as cobranças e os clientes da conta antiga não valem na nova
+  const oldKey = cfg.apiKeyEncrypted ? safeDecrypt(cfg.apiKeyEncrypted) : null
+  if (cfg.apiKeyEncrypted && oldKey !== apiKey) {
+    await cancelPendingCharges(companyId, oldKey ? clientFor(oldKey) : null)
+    await prisma.client.updateMany({
+      where: { store: { companyId }, asaasCustomerId: { not: null } },
+      data: { asaasCustomerId: null },
+    })
+  }
+
   const now = new Date()
   const updated = await prisma.paymentGatewayConfig.update({
     where: { companyId },
@@ -175,27 +217,18 @@ export async function connectGatewayKey(
   })
   if (cfg.asaasWebhookId && cfg.asaasWebhookId !== hook.id) {
     // O webhook antigo pode estar em outra conta Asaas (chave trocada): é só uma limpeza.
-    const oldClient = cfg.apiKeyEncrypted ? safeClientFromStored(cfg.apiKeyEncrypted) : client
-    await tryDeleteWebhook(oldClient ?? client, cfg.asaasWebhookId, companyId)
+    await tryDeleteWebhook(oldKey ? clientFor(oldKey) : client, cfg.asaasWebhookId, companyId)
   }
   return toView(updated)
-}
-
-function safeClientFromStored(stored: string): AsaasClient | null {
-  try {
-    return clientFor(decryptSecret(stored))
-  } catch {
-    return null
-  }
 }
 
 export async function disconnectGatewayKey(companyId: string): Promise<GatewayView> {
   const cfg = await loadConfig(companyId)
   if (!cfg) return toView(null)
-  if (cfg.apiKeyEncrypted && cfg.asaasWebhookId) {
-    const client = safeClientFromStored(cfg.apiKeyEncrypted)
-    if (client) await tryDeleteWebhook(client, cfg.asaasWebhookId, companyId)
-  }
+  const oldKey = cfg.apiKeyEncrypted ? safeDecrypt(cfg.apiKeyEncrypted) : null
+  const client = oldKey ? clientFor(oldKey) : null
+  if (cfg.apiKeyEncrypted) await cancelPendingCharges(companyId, client)
+  if (client && cfg.asaasWebhookId) await tryDeleteWebhook(client, cfg.asaasWebhookId, companyId)
   const updated = await prisma.paymentGatewayConfig.update({
     where: { companyId },
     data: {

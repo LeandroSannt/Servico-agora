@@ -8,12 +8,17 @@ const m = vi.hoisted(() => ({
   cfgUpdate: vi.fn(),
   companyFindUnique: vi.fn(),
   userFindFirst: vi.fn(),
+  payFindMany: vi.fn(),
+  payUpdateMany: vi.fn(),
+  clientUpdateMany: vi.fn(),
   client: {
     checkAccess: vi.fn(),
     createWebhook: vi.fn(),
     deleteWebhook: vi.fn(),
     getWebhook: vi.fn(),
     reactivateWebhook: vi.fn(),
+    cancelPayment: vi.fn(),
+    cancelInstallment: vi.fn(),
   },
 }))
 
@@ -27,6 +32,8 @@ vi.mock('@/lib/prisma', () => ({
     },
     company: { findUnique: m.companyFindUnique },
     user: { findFirst: m.userFindFirst },
+    orderPayment: { findMany: m.payFindMany, updateMany: m.payUpdateMany },
+    client: { updateMany: m.clientUpdateMany },
   },
 }))
 vi.mock('@/lib/asaas/client', () => ({ createAsaasClient: vi.fn(() => m.client) }))
@@ -76,7 +83,15 @@ beforeEach(() => {
   m.client.checkAccess.mockResolvedValue(undefined)
   m.client.createWebhook.mockResolvedValue({ id: 'wh_new' })
   m.client.deleteWebhook.mockResolvedValue(undefined)
+  m.payFindMany.mockResolvedValue([])
+  m.payUpdateMany.mockResolvedValue({ count: 1 })
+  m.clientUpdateMany.mockResolvedValue({ count: 0 })
 })
+
+const pendingCharges = [
+  { id: 'op1', orderId: 'o1', asaasPaymentId: 'pay_1', asaasInstallmentId: null },
+  { id: 'op2', orderId: 'o2', asaasPaymentId: 'pay_2', asaasInstallmentId: 'ins_2' },
+]
 
 describe('gatewayStatus', () => {
   it('calcula a situação', () => {
@@ -204,6 +219,56 @@ describe('disconnectGatewayKey', () => {
     const data = m.cfgUpdate.mock.calls[0][0].data
     expect(data).toMatchObject({ apiKeyEncrypted: null, webhookTokenEncrypted: null, asaasWebhookId: null, apiKeyLast4: null })
     expect(view.status).toBe('AGUARDANDO_CHAVE')
+  })
+})
+
+describe('cobranças abertas ao tirar ou trocar a chave', () => {
+  it('desconectar cancela as cobranças pendentes com a chave antiga antes de limpar', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wh1' }))
+    m.payFindMany.mockResolvedValue(pendingCharges)
+    m.client.cancelPayment.mockRejectedValue(new Error('asaas fora'))
+    await disconnectGatewayKey('co1')
+    expect(m.payFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'co1', status: 'PENDING' } }))
+    expect(m.client.cancelPayment).toHaveBeenCalledWith('pay_1')
+    expect(m.client.cancelInstallment).toHaveBeenCalledWith('ins_2')
+    expect(m.payUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'op1', status: 'PENDING' },
+      data: { status: 'CANCELED', openForOrderId: null },
+    })
+    expect(m.payUpdateMany).toHaveBeenCalledTimes(2)
+    expect(m.payUpdateMany.mock.invocationCallOrder[1]).toBeLessThan(m.cfgUpdate.mock.invocationCallOrder[0])
+    // Desconectar não mexe no cliente do Asaas (a conta pode voltar)
+    expect(m.clientUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('trocar por outra chave cancela as pendentes e esquece os clientes do Asaas', async () => {
+    m.cfgFindUnique.mockResolvedValue(
+      row({ apiKeyEncrypted: encryptSecret('$aact_prod_ANTIGA_9999'), apiKeyLast4: '9999', asaasWebhookId: 'wh_old' })
+    )
+    m.payFindMany.mockResolvedValue(pendingCharges)
+    await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })
+    expect(m.client.cancelPayment).toHaveBeenCalledWith('pay_1')
+    expect(m.payUpdateMany).toHaveBeenCalledTimes(2)
+    expect(m.payUpdateMany.mock.invocationCallOrder[1]).toBeLessThan(m.cfgUpdate.mock.invocationCallOrder[0])
+    expect(m.clientUpdateMany).toHaveBeenCalledWith({
+      where: { store: { companyId: 'co1' }, asaasCustomerId: { not: null } },
+      data: { asaasCustomerId: null },
+    })
+  })
+
+  it('reenviar a mesma chave não cancela nada', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wh_old' }))
+    m.payFindMany.mockResolvedValue(pendingCharges)
+    await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })
+    expect(m.payUpdateMany).not.toHaveBeenCalled()
+    expect(m.clientUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('primeira chave não cancela nada', async () => {
+    m.cfgFindUnique.mockResolvedValue(row())
+    await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })
+    expect(m.payFindMany).not.toHaveBeenCalled()
+    expect(m.clientUpdateMany).not.toHaveBeenCalled()
   })
 })
 
