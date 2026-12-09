@@ -1,6 +1,6 @@
 # Pagamentos com Asaas: assinatura das empresas e pagamento da OS
 
-Data: 2026-12-09 · Situação: aguardando aprovação
+Data: 2026-12-09 · Situação: Fase 1 feita; Fase 2 com liberação do gateway pelo super admin (ajuste de 09/12)
 
 ## Intenção
 
@@ -13,7 +13,7 @@ Hoje o sistema não cobra nada: a mensalidade das empresas é controlada por for
 
 - Super admin vê e administra a assinatura de cada empresa numa tela própria.
 - Empresa atrasada é bloqueada após a tolerância e liberada automaticamente ao pagar.
-- Gateway de pagamento da OS é opcional por empresa (liga/desliga).
+- Gateway de pagamento da OS é opcional por empresa (matriz): só o super admin libera ou bloqueia, na tela Empresas.
 - Pix aparece dentro do detalhe da OS (QR code e copia-e-cola), sem sair do sistema.
 - Baixa automática: pagamento confirmado → OS `PAID`, com os mesmos efeitos do botão "Pagar" atual.
 
@@ -69,7 +69,7 @@ Hoje o sistema não cobra nada: a mensalidade das empresas é controlada por for
 
 **Situações.** `SEM_ASSINATURA` (não cobrada, nunca bloqueia — empresas atuais começam assim), `EM_DIA`, `ATRASADA`, `BLOQUEADA`, `CANCELADA`.
 
-**Tela do super admin** (`/admin/assinaturas`, só SUPER_ADMIN): lista de empresas com valor, próximo vencimento, situação e dias de atraso; filtro por situação. No detalhe da empresa: criar assinatura (valor, dia, forma), alterar valor, cancelar, histórico de faturas com link, "liberar acesso até a data X" e "bloquear agora".
+**Tela do super admin** (feita dentro da tela Empresas, só SUPER_ADMIN; a tela `/admin/assinaturas` foi removida): lista de empresas com valor, próximo vencimento, situação e dias de atraso; filtro por situação. No detalhe da empresa: criar assinatura (valor, dia, forma), alterar valor, cancelar, histórico de faturas com link, "liberar acesso até a data X" e "bloquear agora".
 
 **Ciclo.** Criar assinatura cria o cliente (CNPJ, nome e e-mail da `Company`) e a assinatura mensal no Asaas. O Asaas gera as cobranças e manda os lembretes de cobrança dele por e-mail. O webhook da conta do dono atualiza faturas e situação:
 
@@ -87,9 +87,13 @@ Hoje o sistema não cobra nada: a mensalidade das empresas é controlada por for
 
 ### Fase 2 — Pagamento da OS
 
-**Dados.** Novo model `PaymentGatewayConfig` (1:1 com `Company`): ativo ou não, chave de API cifrada, token do webhook cifrado, id do webhook no Asaas, ambiente, máximo de parcelas (padrão 1, até 12). Novo model `OrderPayment`: OS, id da cobrança no Asaas, forma (Pix ou cartão), valor, situação, link da fatura, payload e validade do Pix, pago em. Em `ServiceOrder`, um campo de forma de pagamento (`MANUAL`, `PIX_ONLINE`, `CARTAO_ONLINE`) preenchido na baixa.
+**Dados.** Novo model `PaymentGatewayConfig` (1:1 com `Company`): liberado pelo super admin ou não, chave de API cifrada, token do webhook cifrado, id do webhook no Asaas, ambiente, máximo de parcelas (padrão 1, até 12). Novo model `OrderPayment`: OS, id da cobrança no Asaas, forma (Pix ou cartão), valor, situação, link da fatura, payload e validade do Pix, pago em. Em `ServiceOrder`, um campo de forma de pagamento (`MANUAL`, `PIX_ONLINE`, `CARTAO_ONLINE`) preenchido na baixa.
 
-**Ativação (COMPANY_ADMIN e SUPER_ADMIN, em Configurações).** Colar a chave → o sistema valida a chave no Asaas, registra o webhook na conta da empresa pela API (URL `/api/webhooks/asaas/empresa/[companyId]`, token gerado por nós) e só então permite ligar. A leitura devolve só os 4 últimos caracteres da chave, como o WhatsApp faz. Desligar esconde os botões de pagamento; cobranças já abertas continuam sendo conciliadas.
+**Liberação (só SUPER_ADMIN, na tela Empresas).** Uma chave do Asaas por matriz; vale para todas as lojas dela. Na lista de Empresas, o super admin liga ou desliga "Pagamento pelo gateway" de cada empresa (coluna/indicador na linha e chave na janela da empresa). COMPANY_ADMIN não liga nem desliga.
+
+**Chave da conta (COMPANY_ADMIN da empresa ou SUPER_ADMIN, em Configurações).** Colar a chave → o sistema valida a chave no Asaas e registra o webhook na conta da empresa pela API (URL `/api/webhooks/asaas/empresa/[companyId]`, token gerado por nós). A leitura devolve só os 4 últimos caracteres da chave, como o WhatsApp faz. O COMPANY_ADMIN só vê essa tela depois que o super admin liberou.
+
+**Ativo = liberado pelo super admin e chave válida com webhook registrado.** Na tela Empresas o super admin vê as três situações: bloqueado, liberado aguardando a chave, ativo. Desligar esconde os botões de pagamento na hora; cobranças já abertas continuam sendo conciliadas pelo webhook.
 
 **Onde aparece.** Um mesmo bloco "Pagamento" em três lugares, quando a OS está `FINISHED`, tem total maior que zero, não é VIP e o gateway da empresa está ligado:
 
@@ -120,6 +124,7 @@ Base comum → Fase 1 → Fase 2. Cada fase tem plano, PR e deploy próprios.
 - Tolerância de 7 dias; avisos no vencimento e 2 dias antes do bloqueio.
 - Empresas existentes entram como `SEM_ASSINATURA` e nada muda para elas até o super admin criar a assinatura.
 - Pix aparece nos três lugares listados (link público, área do cliente e diálogo da equipe).
+- Mesmo com o gateway liberado pelo super admin, quem cola a chave do Asaas é o admin da empresa (ou o super admin por ela).
 - Cartão pela página de fatura do Asaas, parcelas configuráveis por empresa, com a taxa por conta da empresa.
 - Cancelar a assinatura não bloqueia a empresa; bloqueio manual só sai por "desbloquear".
 - Pagamento que chega para OS já paga não é estornado pelo sistema: vira alerta para a equipe.
