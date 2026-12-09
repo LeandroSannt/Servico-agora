@@ -5,6 +5,9 @@ import { graceDays, nextDueDate, todayInSaoPaulo } from './dates'
 import { billingState } from './state'
 import type { BillingInput, BillingState } from './state'
 import { invoiceStatusFromPayment } from './webhook'
+import { sendEmail } from '@/lib/email'
+import { billingRecipients, finalWarningEmail, needsFinalWarning, overdueEmail } from './emails'
+import type { BillingEmailData } from './emails'
 
 /** Erro de regra de negócio com o status HTTP que a rota deve devolver. */
 export class BillingError extends Error {
@@ -286,7 +289,89 @@ export async function grantAccessUntil(companyId: string, date: string | null): 
   })
 }
 
-/** Chamado quando uma fatura passa a vencida; a Task 7 preenche o corpo (aviso por e-mail). */
-export async function onInvoiceOverdue(invoiceId: string): Promise<void> {
-  void invoiceId
+type EmailCompany = { name: string; email: string; users: { email: string; isActive: boolean }[] }
+
+const emailCompanySelect = {
+  name: true,
+  email: true,
+  users: { where: { role: 'COMPANY_ADMIN' as const }, select: { email: true, isActive: true } },
+}
+
+async function sendBillingEmail(
+  company: EmailCompany,
+  invoice: { value: { toString(): string }; dueDate: Date; invoiceUrl: string | null },
+  blockDate: string,
+  build: (d: BillingEmailData) => { subject: string; html: string }
+): Promise<void> {
+  const to = billingRecipients(company, company.users)
+  if (to.length === 0) throw new Error('Empresa sem destinatários de e-mail')
+  const { subject, html } = build({
+    companyName: company.name,
+    value: Number(invoice.value),
+    dueDate: dayOf(invoice.dueDate),
+    blockDate,
+    invoiceUrl: invoice.invoiceUrl,
+  })
+  await sendEmail({ to: to.join(', '), subject, html })
+}
+
+/** Chamado quando uma fatura passa a vencida: avisa a empresa uma única vez. Se o envio falhar, não marca e propaga o erro. */
+export async function onInvoiceOverdue(invoiceId: string, now: Date = new Date()): Promise<void> {
+  const invoice = await prisma.subscriptionInvoice.findUnique({
+    where: { id: invoiceId },
+    include: {
+      subscription: {
+        include: {
+          company: { select: emailCompanySelect },
+          invoices: { where: { status: 'OVERDUE' }, orderBy: { dueDate: 'asc' } },
+        },
+      },
+    },
+  })
+  if (!invoice || invoice.status !== 'OVERDUE' || invoice.overdueEmailSentAt) return
+  const sub = invoice.subscription
+  if (sub.canceledAt || !sub.asaasSubscriptionId || sub.manualBlockedAt) return
+  if (invoice.asaasSubscriptionId !== sub.asaasSubscriptionId) return
+
+  const state = billingState(toBillingInput(sub), todayInSaoPaulo(now), graceDays())
+  if (!state.blockDate) return
+
+  await sendBillingEmail(sub.company, invoice, state.blockDate, overdueEmail)
+  await prisma.subscriptionInvoice.update({ where: { id: invoice.id }, data: { overdueEmailSentAt: new Date() } })
+}
+
+/** Rotina diária: avisa as empresas a 2 dias do bloqueio por atraso. Um e-mail por empresa. */
+export async function sendFinalWarnings(now: Date = new Date()): Promise<{ sent: number }> {
+  const today = todayInSaoPaulo(now)
+  const subs = await prisma.companySubscription.findMany({
+    where: {
+      asaasSubscriptionId: { not: null },
+      canceledAt: null,
+      manualBlockedAt: null,
+      invoices: { some: { status: 'OVERDUE', finalWarningSentAt: null } },
+    },
+    include: {
+      company: { select: emailCompanySelect },
+      invoices: { where: { status: 'OVERDUE' }, orderBy: { dueDate: 'asc' } },
+    },
+  })
+
+  let sent = 0
+  for (const sub of subs) {
+    try {
+      const state = billingState(toBillingInput(sub), today, graceDays())
+      if (state.blocked || !state.blockDate || !needsFinalWarning(state.blockDate, today)) continue
+      // Liberação manual válida adia o bloqueio: não há o que avisar
+      if (sub.accessGrantedUntil && dayOf(sub.accessGrantedUntil) >= today) continue
+      const driver = currentInvoices(sub)[0] // a mais antiga (já ordenadas por vencimento)
+      if (!driver || driver.finalWarningSentAt) continue
+
+      await sendBillingEmail(sub.company, driver, state.blockDate, finalWarningEmail)
+      await prisma.subscriptionInvoice.update({ where: { id: driver.id }, data: { finalWarningSentAt: new Date() } })
+      sent++
+    } catch (e) {
+      console.error('[billing] falha ao enviar aviso final', sub.companyId, e instanceof Error ? e.message : e)
+    }
+  }
+  return { sent }
 }
