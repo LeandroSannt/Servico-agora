@@ -37,7 +37,18 @@ function BillingCell({ billing }: { billing?: CompanyBilling }) {
 }
 
 // Pagamento da OS pelo gateway: situação + interruptor de liberação (só o super admin liga/desliga)
-function GatewayCell({ companyId, gateway }: { companyId: string; gateway?: CompanyGateway }) {
+const GATEWAY_SHORT_LABELS = { DESLIGADO: 'Desligado', AGUARDANDO_CHAVE: 'Liberado', ATIVO: 'Ativo' } as const
+const WEBHOOK_SHORT_LABELS = { OK: 'Webhook ok', PAUSADO: 'Webhook pausado', REMOVIDO: 'Webhook removido' } as const
+
+function GatewayCell({
+  companyId,
+  gateway,
+  compact = false,
+}: {
+  companyId: string
+  gateway?: CompanyGateway
+  compact?: boolean
+}) {
   const toggle = useToggleCompanyGateway()
   const reactivate = useGatewayWebhookAction(companyId)
   if (!gateway) return <span className="text-gray-500">-</span>
@@ -57,12 +68,16 @@ function GatewayCell({ companyId, gateway }: { companyId: string; gateway?: Comp
         >
           <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${on ? 'translate-x-4' : 'translate-x-0.5'}`} />
         </button>
-        <span className="text-xs text-gray-700">{GATEWAY_STATUS_LABELS[gateway.status]}</span>
+        <span className="whitespace-nowrap text-xs text-gray-700" title={GATEWAY_STATUS_LABELS[gateway.status]}>
+          {compact ? GATEWAY_SHORT_LABELS[gateway.status] : GATEWAY_STATUS_LABELS[gateway.status]}
+        </span>
       </div>
       {toggle.isError && <p className="text-xs text-red-700">Não foi possível alterar</p>}
       {broken && gateway.webhookState && (
         <p className="text-xs text-red-700">
-          {WEBHOOK_STATE_LABELS[gateway.webhookState]}{' '}
+          <span className="whitespace-nowrap" title={WEBHOOK_STATE_LABELS[gateway.webhookState]}>
+            {compact ? WEBHOOK_SHORT_LABELS[gateway.webhookState] : WEBHOOK_STATE_LABELS[gateway.webhookState]}
+          </span>{' '}
           <button
             type="button"
             className="font-medium underline disabled:opacity-50"
@@ -345,7 +360,6 @@ export default function CompaniesPage() {
                     <TableHead>Lojas</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Assinatura</TableHead>
-                    <TableHead>Pagamento da OS</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -394,9 +408,10 @@ export default function CompaniesPage() {
                               : 'Gerenciar'}
                           </span>
                         </button>
-                      </TableCell>
-                      <TableCell>
-                        <GatewayCell companyId={company.id} gateway={company.gateway} />
+                        <div className="mt-2 border-t border-gray-100 pt-2">
+                          <p className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Pagamento da OS</p>
+                          <GatewayCell companyId={company.id} gateway={company.gateway} compact />
+                        </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-2">
