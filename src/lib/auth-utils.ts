@@ -1,5 +1,6 @@
 import { auth } from '@/lib/auth'
 import { NextResponse } from 'next/server'
+import { loadBillingState } from '@/lib/billing/service'
 
 export type UserRole = 'SUPER_ADMIN' | 'COMPANY_ADMIN' | 'MANAGER' | 'EMPLOYEE'
 
@@ -43,6 +44,20 @@ export async function requireAuth() {
         { error: 'Não autorizado' },
         { status: 401 }
       ),
+    }
+  }
+
+  // Empresa com assinatura bloqueada perde o acesso às APIs autenticadas
+  if (user.role !== 'SUPER_ADMIN' && user.companyId) {
+    const billing = await loadBillingState(user.companyId)
+    if (billing.blocked) {
+      return {
+        user: null,
+        error: NextResponse.json(
+          { error: 'Assinatura pendente', code: 'SUBSCRIPTION_BLOCKED' },
+          { status: 402 }
+        ),
+      }
     }
   }
   return { user, error: null }

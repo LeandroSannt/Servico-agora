@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { storeSchema } from '@/lib/validations'
+import { requireRoles } from '@/lib/auth-utils'
 
 // GET /api/stores/[id] - Buscar loja por ID
 export async function GET(
@@ -8,6 +9,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, error } = await requireRoles(['SUPER_ADMIN', 'COMPANY_ADMIN'])
+    if (error) return error
+
     const { id } = await params
 
     const store = await prisma.store.findUnique({
@@ -29,7 +33,8 @@ export async function GET(
       },
     })
 
-    if (!store) {
+    // COMPANY_ADMIN só enxerga lojas da própria empresa
+    if (!store || (user!.role === 'COMPANY_ADMIN' && store.companyId !== user!.companyId)) {
       return NextResponse.json(
         { error: 'Loja não encontrada' },
         { status: 404 }
@@ -52,6 +57,9 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, error } = await requireRoles(['SUPER_ADMIN', 'COMPANY_ADMIN'])
+    if (error) return error
+
     const { id } = await params
     const body = await request.json()
     const validatedData = storeSchema.partial().parse(body)
@@ -60,10 +68,24 @@ export async function PUT(
       where: { id },
     })
 
-    if (!existingStore) {
+    if (
+      !existingStore ||
+      (user!.role === 'COMPANY_ADMIN' && existingStore.companyId !== user!.companyId)
+    ) {
       return NextResponse.json(
         { error: 'Loja não encontrada' },
         { status: 404 }
+      )
+    }
+
+    if (
+      user!.role === 'COMPANY_ADMIN' &&
+      validatedData.companyId &&
+      validatedData.companyId !== user!.companyId
+    ) {
+      return NextResponse.json(
+        { error: 'Você só pode mover lojas dentro da sua própria empresa' },
+        { status: 403 }
       )
     }
 
@@ -93,13 +115,19 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, error } = await requireRoles(['SUPER_ADMIN', 'COMPANY_ADMIN'])
+    if (error) return error
+
     const { id } = await params
 
     const existingStore = await prisma.store.findUnique({
       where: { id },
     })
 
-    if (!existingStore) {
+    if (
+      !existingStore ||
+      (user!.role === 'COMPANY_ADMIN' && existingStore.companyId !== user!.companyId)
+    ) {
       return NextResponse.json(
         { error: 'Loja não encontrada' },
         { status: 404 }
