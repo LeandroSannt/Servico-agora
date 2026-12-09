@@ -18,6 +18,8 @@ export default async function ClientLoginPage({
     missing_params: 'Parâmetros inválidos. Tente novamente.',
     invalid_state: 'Sessão expirada. Tente novamente.',
     token_exchange: 'Erro ao conectar com o Strava. Tente novamente.',
+    athlete_limit:
+      'No momento não dá para entrar pelo Strava. Se você tem senha, entre com email e senha; se não, fale com a loja.',
     invalid_credentials: 'Email ou senha incorretos.',
     missing_fields: 'Preencha email e senha.',
     no_password: 'Você ainda não definiu uma senha.',

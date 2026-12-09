@@ -28,6 +28,10 @@ const STRAVA_RESULTS: Record<string, { tone: 'success' | 'neutral' | 'error'; te
   },
   denied: { tone: 'neutral', text: 'Você não autorizou o acesso ao Strava. Nada foi alterado.' },
   error: { tone: 'error', text: 'Não foi possível conectar ao Strava. Tente novamente.' },
+  athlete_limit: {
+    tone: 'error',
+    text: 'O Strava está temporariamente indisponível para novas conexões. Tente de novo mais tarde ou fale com a loja.',
+  },
 }
 
 const RESULT_TONES = {
