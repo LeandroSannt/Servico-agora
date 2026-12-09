@@ -41,6 +41,7 @@ model Company {
   stores Store[]
   users  User[]
   whatsappConfig WhatsAppConfig?
+  subscription CompanySubscription?
 
   @@map("companies")
 }
@@ -694,4 +695,68 @@ model PackageUsage {
 
   @@index([clientPackageId])
   @@map("package_usages")
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELED
+  REFUNDED
+}
+
+// Assinatura da empresa cobrada pelo dono do sistema (conta Asaas da plataforma)
+model CompanySubscription {
+  id        String  @id @default(cuid())
+  companyId String  @unique @map("company_id")
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  monthlyValue        Decimal? @db.Decimal(10, 2) @map("monthly_value")
+  dueDay              Int?     @map("due_day") // 1 a 28
+  billingType         String   @default("UNDEFINED") @map("billing_type") // UNDEFINED (boleto/Pix à escolha) | CREDIT_CARD
+  asaasCustomerId     String?  @map("asaas_customer_id")
+  asaasSubscriptionId String?  @unique @map("asaas_subscription_id")
+
+  canceledAt         DateTime? @map("canceled_at")
+  manualBlockedAt    DateTime? @map("manual_blocked_at")
+  accessGrantedUntil DateTime? @db.Date @map("access_granted_until")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  invoices SubscriptionInvoice[]
+
+  @@map("company_subscriptions")
+}
+
+model SubscriptionInvoice {
+  id             String              @id @default(cuid())
+  subscriptionId String              @map("subscription_id")
+  subscription   CompanySubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  asaasPaymentId String        @unique @map("asaas_payment_id")
+  value          Decimal       @db.Decimal(10, 2)
+  dueDate        DateTime      @db.Date @map("due_date")
+  status         InvoiceStatus @default(PENDING)
+  paidAt         DateTime?     @map("paid_at")
+  invoiceUrl     String?       @map("invoice_url")
+
+  overdueEmailSentAt DateTime? @map("overdue_email_sent_at")
+  finalWarningSentAt DateTime? @map("final_warning_sent_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([subscriptionId, status])
+  @@map("subscription_invoices")
+}
+
+// Eventos de webhook já processados (o id vem do Asaas) para ignorar reentregas
+model AsaasWebhookEvent {
+  id         String   @id
+  scope      String   // "platform" ou o id da empresa (Fase 2)
+  event      String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("asaas_webhook_events")
 }
