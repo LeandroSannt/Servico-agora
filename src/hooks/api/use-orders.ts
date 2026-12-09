@@ -29,6 +29,7 @@ interface Order {
   products?: { id: string; name: string; quantity: number; unitPrice: number | string }[]
   createdAt: string
   updatedAt: string
+  pickupAt?: string | null
 }
 
 interface OrdersResponse {
@@ -51,17 +52,19 @@ interface UseOrdersParams {
   endDate?: string
   page?: number
   limit?: number
+  // 'pickup': não pagas pela retirada mais próxima, pagas no fim (tela de OS)
+  sort?: 'pickup'
 }
 
 export function useOrders(params: UseOrdersParams = {}) {
-  const { search = '', status, storeId, companyId, clientId, startDate, endDate, page = 1, limit = 10 } = params
+  const { search = '', status, storeId, companyId, clientId, startDate, endDate, page = 1, limit = 10, sort } = params
 
   return useQuery<OrdersResponse>({
-    queryKey: ['orders', { search, status, storeId, companyId, clientId, startDate, endDate, page, limit }],
+    queryKey: ['orders', { search, status, storeId, companyId, clientId, startDate, endDate, page, limit, sort }],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data } = await axios.get('/api/orders', {
-        params: { search, status, storeId, companyId, clientId, startDate, endDate, page, limit },
+        params: { search, status, storeId, companyId, clientId, startDate, endDate, page, limit, sort },
       })
       return data
     },
@@ -181,6 +184,46 @@ export function useUpdateOrderPricing() {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+    },
+  })
+}
+
+export interface OrderPickupChange {
+  id: string
+  previousPickupAt: string | null
+  newPickupAt: string
+  reason: string | null
+  createdAt: string
+  changedBy: { id: string; name: string } | null
+}
+
+/** Previsão de retirada e histórico de alterações da OS. */
+export function useOrderPickup(orderId: string) {
+  return useQuery<{ pickupAt: string | null; changes: OrderPickupChange[] }>({
+    queryKey: ['order-pickup', orderId],
+    // Sempre relê ao abrir o detalhe: um "sem previsão" em cache esconderia o campo de motivo
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: async () => {
+      const { data } = await axios.get(`/api/orders/${orderId}/pickup`)
+      return data
+    },
+  })
+}
+
+/** Define ou altera a previsão de retirada (motivo exigido quando já havia previsão). */
+export function useUpdateOrderPickup(orderId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ pickupAt, reason }: { pickupAt: string; reason?: string }) => {
+      const response = await axios.patch<{ pickupAt: string | null }>(`/api/orders/${orderId}/pickup`, { pickupAt, reason })
+      return response.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      queryClient.invalidateQueries({ queryKey: ['order-pickup', orderId] })
     },
   })
 }

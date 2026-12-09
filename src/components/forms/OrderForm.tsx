@@ -92,6 +92,11 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   const todayValue = toDateInputValue(new Date())
   const initialDate = order?.createdAt ? toDateInputValue(order.createdAt) : todayValue
 
+  // Previsão de retirada: só na criação (depois muda pelo detalhe da OS, com motivo).
+  // Fica fora do react-hook-form porque o datetime-local é hora local e a API recebe ISO.
+  const [pickupInput, setPickupInput] = useState('')
+  const [pickupError, setPickupError] = useState<string | null>(null)
+
   const emptyServiceItem = {
     serviceId: '',
     serviceName: '',
@@ -435,6 +440,11 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
       })
       return
     }
+    if (!order && !pickupInput) {
+      setPickupError('Informe a previsão de retirada')
+      return
+    }
+    setPickupError(null)
     try {
       // Garantir que price e quantity são números; o uso de pacote enviado nunca passa do saldo
       const submitUse = computeEffectiveUse(data.services, balanceByService)
@@ -443,6 +453,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
       const normalizedData = {
         ...data,
         createdAt: dateUnchanged ? undefined : data.createdAt,
+        pickupAt: order ? undefined : new Date(pickupInput).toISOString(),
         // Funcionário não tem o campo: não envia, e a API mantém o desconto gravado
         discountPercent: showValues ? normalizeDiscount(data.discountPercent) : undefined,
         services: data.services.map((service, index) => ({
@@ -591,8 +602,8 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         />
       )}
 
-      {/* Data de criação */}
-      <div className="max-w-xs">
+      {/* Data de criação e previsão de retirada (esta só na criação) */}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Input
           label="Data de criação"
           type="date"
@@ -600,6 +611,18 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           error={errors.createdAt?.message}
           {...register('createdAt')}
         />
+        {!order && (
+          <Input
+            label="Previsão de retirada"
+            type="datetime-local"
+            value={pickupInput}
+            onChange={(e) => {
+              setPickupInput(e.target.value)
+              if (e.target.value) setPickupError(null)
+            }}
+            error={pickupError ?? undefined}
+          />
+        )}
       </div>
 
       {/* Description */}

@@ -99,6 +99,7 @@ model User {
 
   // OS criadas pelo usuário
   serviceOrdersCreated ServiceOrder[] @relation("OrderCreator")
+  orderPickupChanges   OrderPickupChange[] @relation("OrderPickupChanger")
   soldPackages ClientPackage[] @relation("PackageSeller")
 
   @@map("users")
@@ -220,6 +221,8 @@ model ServiceOrder {
   paidAt      DateTime? @map("paid_at")
   // Última troca de status. Nulo nas OS anteriores ao campo (a UI cai em paidAt/finishedAt/updatedAt)
   statusChangedAt DateTime? @map("status_changed_at")
+  // Previsão de quando o cliente retira o equipamento. Nula nas OS anteriores ao campo
+  pickupAt        DateTime? @map("pickup_at")
 
   // Notificações enviadas?
   emailSent    Boolean   @default(false) @map("email_sent")
@@ -243,8 +246,29 @@ model ServiceOrder {
   equipmentKms          OrderEquipmentKm[]
   componentReplacements ComponentReplacement[]
   recommendations       OrderRecommendation[]
+  pickupChanges         OrderPickupChange[]
 
+  @@index([pickupAt])
   @@map("service_orders")
+}
+
+// Histórico de alterações da previsão de retirada. A primeira definição (antes vazia)
+// também entra, com previousPickupAt e reason nulos.
+model OrderPickupChange {
+  id               String    @id @default(cuid())
+  previousPickupAt DateTime? @map("previous_pickup_at")
+  newPickupAt      DateTime  @map("new_pickup_at")
+  reason           String?
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  orderId     String       @map("order_id")
+  order       ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  // Usuário removido não apaga o histórico: a alteração fica sem autor
+  changedById String?      @map("changed_by_id")
+  changedBy   User?        @relation("OrderPickupChanger", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_pickup_changes")
 }
 
 // Km do equipamento quando a OS foi finalizada. Fica fora de OrderServiceEquipment

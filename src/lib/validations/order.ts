@@ -49,6 +49,15 @@ export const updateOrderPricingSchema = z.object({
   notChargedServiceIds: z.array(z.string().min(1)).default([]),
 })
 
+// Previsão de retirada: instante ISO em UTC (o formulário converte o datetime-local do navegador)
+const pickupAtSchema = z.iso.datetime({ error: 'Data de retirada inválida' })
+
+// Alteração da previsão pelo detalhe da OS; o motivo é exigido pela rota quando já havia previsão
+export const updateOrderPickupSchema = z.object({
+  pickupAt: pickupAtSchema,
+  reason: z.string().max(300, 'Motivo com no máximo 300 caracteres').optional(),
+})
+
 export const serviceOrderSchema = z
   .object({
     description: z.string().optional(),
@@ -65,6 +74,8 @@ export const serviceOrderSchema = z
     products: z.array(orderProductSchema).default([]),
     // Desconto em % sobre o total. Ausente na edição: mantém o desconto gravado
     discountPercent: discountPercentSchema.optional(),
+    // Obrigatória na criação (checada no POST); a edição ignora: muda pelo detalhe da OS, com motivo
+    pickupAt: pickupAtSchema.optional(),
   })
   // path em services: o OrderForm mostra o erro onde já mostrava "pelo menos um serviço"
   .refine((d) => d.services.length + d.products.length > 0, {
@@ -85,4 +96,5 @@ export type OrderServiceFormData = z.infer<typeof orderServiceSchema>
 export type OrderProductFormData = z.infer<typeof orderProductSchema>
 export type ServiceOrderFormData = z.infer<typeof serviceOrderSchema>
 export type UpdateOrderPricingData = z.infer<typeof updateOrderPricingSchema>
+export type UpdateOrderPickupData = z.infer<typeof updateOrderPickupSchema>
 export type UpdateOrderStatusFormData = z.infer<typeof updateOrderStatusSchema>

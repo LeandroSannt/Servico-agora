@@ -16,6 +16,10 @@ import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
 import { statusSinceDate } from '@/lib/orders/status-date'
+import { pickupState, formatPickup } from '@/lib/orders/pickup'
+import { useNow } from '@/hooks/use-now'
+import PickupBadge, { pickupRowClass } from '@/components/orders/PickupBadge'
+import OrderPickupPanel from '@/components/orders/OrderPickupPanel'
 
 interface OrderService {
   id: string
@@ -46,6 +50,7 @@ interface Order {
   createdAt: string
   updatedAt: string
   statusChangedAt?: string | null
+  pickupAt?: string | null
   finishedAt?: string | null
   paidAt?: string | null
 }
@@ -154,7 +159,10 @@ export default function OrdersPage() {
     return getDateRange(periodFilter)
   }, [periodFilter, customStartDate, customEndDate])
 
+  // Estado da retirada (próxima/atrasada) recalculado a cada minuto
+  const now = useNow()
   const { data: ordersData, isLoading } = useOrders({
+    sort: 'pickup',
     search: search || undefined,
     status: statusFilter || undefined,
     companyId: scope.companyId || undefined,
@@ -408,6 +416,7 @@ export default function OrdersPage() {
                   <TableHead>Cliente</TableHead>
                   <TableHead className="hidden sm:table-cell">Equipamento</TableHead>
                   <TableHead className="hidden sm:table-cell">Status</TableHead>
+                  <TableHead className="hidden sm:table-cell">Retirada</TableHead>
                   <TableHead className="hidden sm:table-cell">Aberta por</TableHead>
                   <TableHead className="hidden sm:table-cell">Criada em</TableHead>
                 </TableRow>
@@ -419,6 +428,7 @@ export default function OrdersPage() {
                   const names = orderEquipmentNames(order.services)
                   const statusSince = formatDate(statusSinceDate(order))
                   const openedBy = order.createdBy?.name
+                  const pickup = pickupState(order, now)
                   return (
                     <TableRow
                       key={order.id}
@@ -432,7 +442,7 @@ export default function OrdersPage() {
                         }
                       }}
                       title={`Abrir OS #${order.orderNumber}`}
-                      className="cursor-pointer hover:bg-blue-50/60 focus:outline-none focus-visible:bg-blue-50"
+                      className={`cursor-pointer focus:outline-none ${pickupRowClass(pickup)}`}
                     >
                       <TableCell className="whitespace-nowrap">
                         <p className="font-medium text-gray-900">{order.client.name}</p>
@@ -453,6 +463,12 @@ export default function OrdersPage() {
                           </Badge>
                           <span className="text-[10px] text-gray-400">desde {statusSince}</span>
                         </div>
+                        {order.pickupAt && (
+                          <div className="flex items-center gap-1.5 mt-1 sm:hidden">
+                            <span className="text-[11px] text-gray-700">Retirada {formatPickup(order.pickupAt)}</span>
+                            <PickupBadge state={pickup} className="text-[10px] px-1.5 py-0" />
+                          </div>
+                        )}
                         <p className="text-[10px] text-gray-400 mt-0.5 sm:hidden">
                           Aberta em {formatDate(order.createdAt)}
                           {openedBy && ` por ${openedBy}`}
@@ -479,6 +495,12 @@ export default function OrdersPage() {
                         <p className="text-xs text-gray-500 mt-1 whitespace-nowrap" title="Data da última alteração de status">
                           desde {statusSince}
                         </p>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
+                        <span className={`block whitespace-nowrap text-sm ${order.pickupAt ? 'text-gray-800' : 'text-gray-400'}`}>
+                          {order.pickupAt ? formatPickup(order.pickupAt) : '—'}
+                        </span>
+                        <PickupBadge state={pickup} className="mt-1" />
                       </TableCell>
                       <TableCell className="max-w-[180px] hidden sm:table-cell">
                         <span className={`block truncate text-sm ${openedBy ? 'text-gray-800' : 'text-gray-400'}`} title={openedBy}>
@@ -530,6 +552,15 @@ export default function OrdersPage() {
           <div className="space-y-4 sm:space-y-6">
             {/* Comprovante no estilo da planilha: cabe numa tela de celular para print ao cliente */}
             <OrderReceipt order={viewOrder} hideValues={!showValues} />
+
+            {/* Previsão de retirada: alterável (com motivo) até a OS ser paga */}
+            <OrderPickupPanel
+              key={`pickup-${viewOrder.id}`}
+              orderId={viewOrder.id}
+              status={viewOrder.status}
+              pickupAt={viewOrder.pickupAt}
+              onChanged={(pickupAt) => setViewOrder((prev) => (prev ? { ...prev, pickupAt } : prev))}
+            />
 
             {/* Desconto e serviços não cobrados: até a OS ser paga (mesmo já finalizada) */}
             {showValues && viewOrder.status !== 'PAID' && (
