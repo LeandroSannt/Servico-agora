@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { serviceOrderSchema } from '@/lib/validations'
 import { generateOrderNumber } from '@/lib/utils'
@@ -13,6 +14,7 @@ import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
 import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
+import { pagedSegments } from '@/lib/orders/pickup'
 
 // GET /api/orders - Listar ordens de serviço
 export async function GET(request: NextRequest) {
@@ -82,22 +84,61 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const include = {
+      client: {
+        select: { id: true, name: true, phone: true, email: true },
+      },
+      createdBy: {
+        select: { id: true, name: true },
+      },
+      store: {
+        select: { id: true, name: true },
+      },
+      services: orderServicesInclude,
+      products: orderProductsInclude,
+    } satisfies Prisma.ServiceOrderInclude
+
+    // Tela de OS: não pagas pela retirada mais próxima (sem previsão no fim), depois as pagas.
+    // Duas consultas emendadas reaproveitam o mesmo filtro; o id desempata para a paginação ser estável.
+    if (searchParams.get('sort') === 'pickup') {
+      const notPaidWhere: Prisma.ServiceOrderWhereInput = { AND: [where as Prisma.ServiceOrderWhereInput, { status: { not: 'PAID' } }] }
+      const paidWhere: Prisma.ServiceOrderWhereInput = { AND: [where as Prisma.ServiceOrderWhereInput, { status: 'PAID' }] }
+      const [notPaidCount, paidCount] = await Promise.all([
+        prisma.serviceOrder.count({ where: notPaidWhere }),
+        prisma.serviceOrder.count({ where: paidWhere }),
+      ])
+      const seg = pagedSegments(page, limit, notPaidCount)
+      const [notPaid, paid] = await Promise.all([
+        seg.first.take > 0
+          ? prisma.serviceOrder.findMany({
+              where: notPaidWhere,
+              include,
+              orderBy: [{ pickupAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+              skip: seg.first.skip,
+              take: seg.first.take,
+            })
+          : [],
+        seg.second.take > 0
+          ? prisma.serviceOrder.findMany({
+              where: paidWhere,
+              include,
+              orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+              skip: seg.second.skip,
+              take: seg.second.take,
+            })
+          : [],
+      ])
+      const total = notPaidCount + paidCount
+      return NextResponse.json({
+        data: [...notPaid, ...paid],
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      })
+    }
+
     const [orders, total] = await Promise.all([
       prisma.serviceOrder.findMany({
         where,
-        include: {
-          client: {
-            select: { id: true, name: true, phone: true, email: true },
-          },
-          createdBy: {
-            select: { id: true, name: true },
-          },
-          store: {
-            select: { id: true, name: true },
-          },
-          services: orderServicesInclude,
-          products: orderProductsInclude,
-        },
+        include,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -134,6 +175,11 @@ export async function POST(request: NextRequest) {
 
     const usageError = packageUsageInputError(validatedData.services)
     if (usageError) return NextResponse.json({ error: usageError }, { status: 400 })
+
+    if (!validatedData.pickupAt) {
+      return NextResponse.json({ error: 'Informe a previsão de retirada' }, { status: 400 })
+    }
+    const pickupAt = new Date(validatedData.pickupAt)
 
     // Verificar se a loja existe e se o usuário tem permissão
     const store = await prisma.store.findUnique({
@@ -207,6 +253,7 @@ export async function POST(request: NextRequest) {
           totalAmount,
           discountPercent,
           isVipOrder,
+          pickupAt,
           ...(validatedData.createdAt && { createdAt: orderDateFromInput(validatedData.createdAt) }),
         },
         select: { id: true },
