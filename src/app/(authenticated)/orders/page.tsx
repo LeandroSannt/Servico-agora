@@ -21,6 +21,7 @@ import { pickupState, formatPickup } from '@/lib/orders/pickup'
 import { useNow } from '@/hooks/use-now'
 import PickupBadge, { pickupRowClass } from '@/components/orders/PickupBadge'
 import OrderPickupPanel from '@/components/orders/OrderPickupPanel'
+import OrderPaymentBlock from '@/components/payments/OrderPaymentBlock'
 
 interface OrderService {
   id: string
@@ -563,6 +564,9 @@ export default function OrdersPage() {
               pickupAt={viewOrder.pickupAt}
               onChanged={(pickupAt) => setViewOrder((prev) => (prev ? { ...prev, pickupAt } : prev))}
             />
+
+            {/* Pagamento online (Pix/cartão pelo Asaas) */}
+            {showValues && <OrderPaymentBlock key={`pay-${viewOrder.id}`} source={{ kind: 'staff', orderId: viewOrder.id }} />}
 
             {/* Desconto e serviços não cobrados: até a OS ser paga (mesmo já finalizada) */}
             {showValues && viewOrder.status !== 'PAID' && (

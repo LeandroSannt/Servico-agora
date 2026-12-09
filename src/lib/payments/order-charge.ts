@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { isValidCpfCnpj, onlyDigits } from '@/lib/validations/document'
 import { companyAsaasClient, loadGatewayView } from '@/lib/payments/gateway'
 import type { AsaasClient } from '@/lib/asaas/client'
+import { installmentValue } from '@/lib/payments/labels'
 
 export type ChargeView = {
   id: string
@@ -45,10 +46,7 @@ const UNAVAILABLE = () => new ChargeError('INDISPONIVEL', 'Pagamento online indi
 
 const cents = (n: number) => Math.round(n * 100)
 
-// Parcela = total / n arredondado para baixo em centavos; a diferença vai na última parcela (como o Asaas)
-export function installmentValue(total: number, count: number): number {
-  return Math.floor(cents(total) / Math.max(1, count)) / 100
-}
+export { installmentValue }
 
 // Hoje em America/Sao_Paulo + 3 dias, como YYYY-MM-DD (não depende do fuso do servidor)
 export function dueDateFrom(now: Date = new Date()): string {

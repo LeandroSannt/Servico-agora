@@ -13,3 +13,8 @@ export const WEBHOOK_STATE_LABELS: Record<WebhookState, string> = {
   PAUSADO: 'Webhook pausado no Asaas',
   REMOVIDO: 'Webhook removido no Asaas',
 }
+
+// Parcela = total / n arredondado para baixo em centavos; a diferença vai na última parcela (como o Asaas)
+export function installmentValue(total: number, count: number): number {
+  return Math.floor(Math.round(total * 100) / Math.max(1, count)) / 100
+}

@@ -116,6 +116,7 @@ export default async function PublicOrderPage({ params }: Props) {
       steps={steps}
       receiptOrder={receiptOrder}
       photoUrls={order.photos.map((p) => publicOrderPhotoPath(token, p.id))}
+      token={token}
     />
   )
 }
