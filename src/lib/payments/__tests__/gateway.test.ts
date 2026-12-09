@@ -11,6 +11,8 @@ const m = vi.hoisted(() => ({
   payFindMany: vi.fn(),
   payUpdateMany: vi.fn(),
   clientUpdateMany: vi.fn(),
+  orderFindUnique: vi.fn(),
+  markOrderPaid: vi.fn(),
   client: {
     checkAccess: vi.fn(),
     createWebhook: vi.fn(),
@@ -19,6 +21,7 @@ const m = vi.hoisted(() => ({
     reactivateWebhook: vi.fn(),
     cancelPayment: vi.fn(),
     cancelInstallment: vi.fn(),
+    getPayment: vi.fn(),
   },
 }))
 
@@ -34,8 +37,10 @@ vi.mock('@/lib/prisma', () => ({
     user: { findFirst: m.userFindFirst },
     orderPayment: { findMany: m.payFindMany, updateMany: m.payUpdateMany },
     client: { updateMany: m.clientUpdateMany },
+    serviceOrder: { findUnique: m.orderFindUnique },
   },
 }))
+vi.mock('@/lib/orders/mark-paid', () => ({ markOrderPaid: m.markOrderPaid }))
 vi.mock('@/lib/asaas/client', () => ({ createAsaasClient: vi.fn(() => m.client) }))
 vi.mock('@/lib/asaas/mock', () => ({ mockAsaasClient: vi.fn(() => m.client) }))
 
@@ -88,9 +93,18 @@ beforeEach(() => {
   m.clientUpdateMany.mockResolvedValue({ count: 0 })
 })
 
+const charge = (over: Record<string, unknown>) => ({
+  companyId: 'co1',
+  status: 'PENDING',
+  method: 'PIX',
+  value: 80,
+  installmentCount: 1,
+  asaasInstallmentId: null,
+  ...over,
+})
 const pendingCharges = [
-  { id: 'op1', orderId: 'o1', asaasPaymentId: 'pay_1', asaasInstallmentId: null },
-  { id: 'op2', orderId: 'o2', asaasPaymentId: 'pay_2', asaasInstallmentId: 'ins_2' },
+  charge({ id: 'op1', orderId: 'o1', asaasPaymentId: 'pay_1', openForOrderId: 'o1' }),
+  charge({ id: 'op2', orderId: 'o2', asaasPaymentId: 'pay_2', asaasInstallmentId: 'ins_2', openForOrderId: 'o2' }),
 ]
 
 describe('gatewayStatus', () => {
@@ -223,12 +237,12 @@ describe('disconnectGatewayKey', () => {
 })
 
 describe('cobranças abertas ao tirar ou trocar a chave', () => {
-  it('desconectar cancela as cobranças pendentes com a chave antiga antes de limpar', async () => {
+  it('desconectar limpa a chave antes e cancela as cobranças pendentes com a chave antiga', async () => {
     m.cfgFindUnique.mockResolvedValue(row({ apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wh1' }))
     m.payFindMany.mockResolvedValue(pendingCharges)
     m.client.cancelPayment.mockRejectedValue(new Error('asaas fora'))
     await disconnectGatewayKey('co1')
-    expect(m.payFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'co1', status: 'PENDING' } }))
+    expect(m.payFindMany).toHaveBeenCalledWith({ where: { companyId: 'co1', status: 'PENDING' } })
     expect(m.client.cancelPayment).toHaveBeenCalledWith('pay_1')
     expect(m.client.cancelInstallment).toHaveBeenCalledWith('ins_2')
     expect(m.payUpdateMany).toHaveBeenCalledWith({
@@ -236,7 +250,8 @@ describe('cobranças abertas ao tirar ou trocar a chave', () => {
       data: { status: 'CANCELED', openForOrderId: null },
     })
     expect(m.payUpdateMany).toHaveBeenCalledTimes(2)
-    expect(m.payUpdateMany.mock.invocationCallOrder[1]).toBeLessThan(m.cfgUpdate.mock.invocationCallOrder[0])
+    // A chave sai primeiro: nenhuma cobrança nova usa a chave antiga no meio do caminho
+    expect(m.cfgUpdate.mock.invocationCallOrder[0]).toBeLessThan(m.client.cancelPayment.mock.invocationCallOrder[0])
     // Desconectar não mexe no cliente do Asaas (a conta pode voltar)
     expect(m.clientUpdateMany).not.toHaveBeenCalled()
   })
@@ -249,11 +264,36 @@ describe('cobranças abertas ao tirar ou trocar a chave', () => {
     await connectGatewayKey('co1', { apiKey: API_KEY, maxInstallments: 1 })
     expect(m.client.cancelPayment).toHaveBeenCalledWith('pay_1')
     expect(m.payUpdateMany).toHaveBeenCalledTimes(2)
-    expect(m.payUpdateMany.mock.invocationCallOrder[1]).toBeLessThan(m.cfgUpdate.mock.invocationCallOrder[0])
+    expect(m.cfgUpdate.mock.invocationCallOrder[0]).toBeLessThan(m.client.cancelPayment.mock.invocationCallOrder[0])
+    expect(m.cfgUpdate.mock.invocationCallOrder[0]).toBeLessThan(m.clientUpdateMany.mock.invocationCallOrder[0])
     expect(m.clientUpdateMany).toHaveBeenCalledWith({
       where: { store: { companyId: 'co1' }, asaasCustomerId: { not: null } },
       data: { asaasCustomerId: null },
     })
+  })
+
+  it('desconectar com cobrança já paga no Asaas: baixa a OS por ela em vez de cancelar', async () => {
+    m.cfgFindUnique.mockResolvedValue(row({ apiKeyEncrypted: encryptSecret(API_KEY), asaasWebhookId: 'wh1' }))
+    m.payFindMany.mockResolvedValue([pendingCharges[0]])
+    m.client.cancelPayment.mockRejectedValue(Object.assign(new Error('recebida'), { status: 400 }))
+    m.client.getPayment.mockResolvedValue({ id: 'pay_1', value: 80, status: 'RECEIVED', billingType: 'PIX', confirmedDate: '2026-12-09' })
+    const db = { order: { status: 'FINISHED', totalAmount: 80, paymentMethod: null as string | null }, row: { ...pendingCharges[0] } }
+    m.orderFindUnique.mockImplementation(async () => ({ ...db.order }))
+    const txUpdateMany = vi.fn(async ({ where, data }: { where: { status: string }; data: Record<string, unknown> }) => {
+      if (db.row.status !== where.status) return { count: 0 }
+      Object.assign(db.row, data)
+      return { count: 1 }
+    })
+    m.markOrderPaid.mockImplementation(async (_id: string, opts: { method: string; onPaid: (tx: unknown) => Promise<void> }) => {
+      db.order = { ...db.order, status: 'PAID', paymentMethod: opts.method }
+      await opts.onPaid({ orderPayment: { updateMany: txUpdateMany } })
+      return { changed: true }
+    })
+    await disconnectGatewayKey('co1')
+    expect(m.client.getPayment).toHaveBeenCalledWith('pay_1')
+    expect(db.order.status).toBe('PAID')
+    expect(db.row).toMatchObject({ status: 'PAID', paidValue: 80, openForOrderId: null, alert: null })
+    expect(m.payUpdateMany).not.toHaveBeenCalled()
   })
 
   it('reenviar a mesma chave não cancela nada', async () => {

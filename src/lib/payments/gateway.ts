@@ -4,6 +4,8 @@ import { decryptSecret, encryptSecret, secretLast4 } from '@/lib/crypto/secrets'
 import { createAsaasClient } from '@/lib/asaas/client'
 import type { AsaasClient } from '@/lib/asaas/client'
 import { mockAsaasClient } from '@/lib/asaas/mock'
+import type { OrderPayment } from '@prisma/client'
+import { closeChargeWith } from '@/lib/payments/close-charge'
 
 import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
 import type { GatewayStatus, WebhookState } from '@/lib/payments/labels'
@@ -137,26 +139,20 @@ async function tryDeleteWebhook(client: AsaasClient, webhookId: string, companyI
   }
 }
 
-// Cobranças abertas morrem com a chave: cancela no Asaas com a chave antiga (falha só logada)
-// e fecha as linhas locais para a OS poder gerar outra
-async function cancelPendingCharges(companyId: string, oldClient: AsaasClient | null) {
-  const pending = await prisma.orderPayment.findMany({
-    where: { companyId, status: 'PENDING' },
-    select: { id: true, orderId: true, asaasPaymentId: true, asaasInstallmentId: true },
-  })
+// Cobranças abertas morrem com a chave. Lê as pendentes ANTES de trocar/limpar a configuração
+// (as criadas depois já são da chave nova) e fecha DEPOIS, com o cliente da chave antiga:
+// cancelamento recusado por cobrança já paga baixa a OS por ela (mesmo caminho da OS).
+function pendingCharges(companyId: string) {
+  return prisma.orderPayment.findMany({ where: { companyId, status: 'PENDING' } })
+}
+
+async function closePendingCharges(pending: OrderPayment[], oldClient: AsaasClient | null) {
   for (const p of pending) {
-    if (oldClient) {
-      try {
-        if (p.asaasInstallmentId) await oldClient.cancelInstallment(p.asaasInstallmentId)
-        else if (p.asaasPaymentId) await oldClient.cancelPayment(p.asaasPaymentId)
-      } catch (e) {
-        console.error(`[gateway] falha ao cancelar cobrança da OS ${p.orderId} no Asaas (status ${errStatus(e)})`)
-      }
+    try {
+      await closeChargeWith(p, oldClient)
+    } catch (e) {
+      console.error(`[gateway] falha ao fechar cobrança da OS ${p.orderId}`, e instanceof Error ? e.message : e)
     }
-    await prisma.orderPayment.updateMany({
-      where: { id: p.id, status: 'PENDING' },
-      data: { status: 'CANCELED', openForOrderId: null },
-    })
   }
 }
 
@@ -193,13 +189,8 @@ export async function connectGatewayKey(
 
   // Chave trocada (outra conta Asaas): as cobranças e os clientes da conta antiga não valem na nova
   const oldKey = cfg.apiKeyEncrypted ? safeDecrypt(cfg.apiKeyEncrypted) : null
-  if (cfg.apiKeyEncrypted && oldKey !== apiKey) {
-    await cancelPendingCharges(companyId, oldKey ? clientFor(oldKey) : null)
-    await prisma.client.updateMany({
-      where: { store: { companyId }, asaasCustomerId: { not: null } },
-      data: { asaasCustomerId: null },
-    })
-  }
+  const keyChanged = !!cfg.apiKeyEncrypted && oldKey !== apiKey
+  const pending = keyChanged ? await pendingCharges(companyId) : []
 
   const now = new Date()
   const updated = await prisma.paymentGatewayConfig.update({
@@ -215,6 +206,13 @@ export async function connectGatewayKey(
       webhookCheckedAt: now,
     },
   })
+  if (keyChanged) {
+    await closePendingCharges(pending, oldKey ? clientFor(oldKey) : null)
+    await prisma.client.updateMany({
+      where: { store: { companyId }, asaasCustomerId: { not: null } },
+      data: { asaasCustomerId: null },
+    })
+  }
   if (cfg.asaasWebhookId && cfg.asaasWebhookId !== hook.id) {
     // O webhook antigo pode estar em outra conta Asaas (chave trocada): é só uma limpeza.
     await tryDeleteWebhook(oldKey ? clientFor(oldKey) : client, cfg.asaasWebhookId, companyId)
@@ -227,8 +225,7 @@ export async function disconnectGatewayKey(companyId: string): Promise<GatewayVi
   if (!cfg) return toView(null)
   const oldKey = cfg.apiKeyEncrypted ? safeDecrypt(cfg.apiKeyEncrypted) : null
   const client = oldKey ? clientFor(oldKey) : null
-  if (cfg.apiKeyEncrypted) await cancelPendingCharges(companyId, client)
-  if (client && cfg.asaasWebhookId) await tryDeleteWebhook(client, cfg.asaasWebhookId, companyId)
+  const pending = cfg.apiKeyEncrypted ? await pendingCharges(companyId) : []
   const updated = await prisma.paymentGatewayConfig.update({
     where: { companyId },
     data: {
@@ -241,6 +238,9 @@ export async function disconnectGatewayKey(companyId: string): Promise<GatewayVi
       webhookCheckedAt: null,
     },
   })
+  await closePendingCharges(pending, client)
+  // O webhook antigo só sai depois: um pagamento que chegue enquanto as cobranças fecham ainda é conciliado
+  if (client && cfg.asaasWebhookId) await tryDeleteWebhook(client, cfg.asaasWebhookId, companyId)
   return toView(updated)
 }
 
