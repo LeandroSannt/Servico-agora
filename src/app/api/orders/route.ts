@@ -6,6 +6,7 @@ import { generateOrderNumber } from '@/lib/utils'
 import { orderDateFromInput } from '@/lib/order-date'
 import { requireAuth, getCompanyFilter } from '@/lib/auth-utils'
 import { sendOrderStatusWhatsApp } from '@/lib/whatsapp'
+import { parseStatusFilter } from '@/lib/orders/status-filter'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
 import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
 import { canSeeValues } from '@/lib/values-visibility'
@@ -43,8 +44,9 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    if (status) {
-      where.status = status
+    const statuses = parseStatusFilter(status)
+    if (statuses) {
+      where.status = { in: statuses }
     }
 
     // Filtro de empresa: só o SUPER_ADMIN (os demais já ficam na própria empresa)

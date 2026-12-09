@@ -16,6 +16,7 @@ import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
 import { statusSinceDate } from '@/lib/orders/status-date'
+import { OPEN_STATUS_FILTER } from '@/lib/orders/status-filter'
 import { pickupState, formatPickup } from '@/lib/orders/pickup'
 import { useNow } from '@/hooks/use-now'
 import PickupBadge, { pickupRowClass } from '@/components/orders/PickupBadge'
@@ -56,6 +57,7 @@ interface Order {
 }
 
 const STATUS_OPTIONS = [
+  { value: OPEN_STATUS_FILTER, label: 'Recebido + Em Andamento' },
   { value: '', label: 'Todos os status' },
   { value: 'RECEIVED', label: 'Recebido' },
   { value: 'IN_PROGRESS', label: 'Em Andamento' },
@@ -133,7 +135,7 @@ export default function OrdersPage() {
     const q = new URLSearchParams(window.location.search).get('search')
     if (q) setSearch(q)
   }, [])
-  const [statusFilter, setStatusFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState(OPEN_STATUS_FILTER)
   const [scope, setScope] = useState<ScopeValue>({ companyId: '', storeId: '' })
   const [periodFilter, setPeriodFilter] = useState('')
   const [customStartDate, setCustomStartDate] = useState('')
@@ -304,7 +306,7 @@ export default function OrdersPage() {
               options={STATUS_OPTIONS}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full sm:w-40"
+              className="w-full sm:w-56"
             />
             <div className="relative">
               <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
