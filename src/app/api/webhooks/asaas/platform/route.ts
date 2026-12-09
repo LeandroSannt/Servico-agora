@@ -1,16 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import type { InvoiceStatus } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import type { AsaasWebhookPayload } from '@/lib/asaas/types'
-import { invoiceChange, isValidWebhookToken } from '@/lib/billing/webhook'
+import { invoiceChange, invoiceStatusFromPayment, isValidWebhookToken } from '@/lib/billing/webhook'
 import { onInvoiceOverdue } from '@/lib/billing/service'
-
-function statusFromPayment(status: string): InvoiceStatus {
-  if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(status)) return 'PAID'
-  if (status === 'OVERDUE') return 'OVERDUE'
-  if (status === 'REFUNDED') return 'REFUNDED'
-  return 'PENDING'
-}
 
 export async function POST(request: NextRequest) {
   if (!isValidWebhookToken(request.headers.get('asaas-access-token'), process.env.ASAAS_WEBHOOK_TOKEN)) {
@@ -72,7 +64,7 @@ export async function POST(request: NextRequest) {
         return { duplicate: false as const, invoice, becameOverdue: change?.status === 'OVERDUE' && existing.status !== 'OVERDUE' }
       }
 
-      const status = change?.status ?? statusFromPayment(payment.status)
+      const status = change?.status ?? invoiceStatusFromPayment(payment.status)
       const invoice = await tx.subscriptionInvoice.create({
         data: {
           subscriptionId: subscription.id,

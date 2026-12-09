@@ -49,3 +49,11 @@ export function invoiceChange(
       return null
   }
 }
+
+/** Traduz o status da cobrança no Asaas para a situação da fatura local. */
+export function invoiceStatusFromPayment(status: string): InvoiceStatus {
+  if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(status)) return 'PAID'
+  if (status === 'OVERDUE') return 'OVERDUE'
+  if (status === 'REFUNDED') return 'REFUNDED'
+  return 'PENDING'
+}
