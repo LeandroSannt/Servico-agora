@@ -29,7 +29,8 @@ const REASON_TEXT: Record<string, string> = {
 
 const ALERT_TEXT: Record<string, string> = {
   VALOR_DIFERENTE: 'Valor pago diferente do total da OS',
-  DUPLICIDADE: 'Pagamento em duplicidade: estorne pelo painel do Asaas',
+  DUPLICIDADE:
+    'Pagamento em duplicidade: confira se a baixa manual não foi deste mesmo pagamento antes de estornar pelo painel do Asaas',
   ESTORNO: 'Pagamento estornado ou contestado',
 }
 
@@ -88,6 +89,8 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
   const [copiedPix, setCopiedPix] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
+  // Com cobrança aberta, o formulário volta para trocar a forma de pagamento
+  const [changing, setChanging] = useState(false)
 
   // Quando a cobrança vira paga, a equipe vê a OS atualizada na lista
   const wasPaid = useRef<boolean | null>(null)
@@ -132,16 +135,19 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
 
   const charge = data.charge
   const pending = charge?.status === 'PENDING'
+  const pixExpired = !!charge?.pixExpiresAt && new Date(charge.pixExpiresAt).getTime() < Date.now()
+  const showForm = !charge || (pending && changing)
 
-  const submit = async () => {
+  const submit = async (chosen: 'PIX' | 'CREDIT_CARD' = method) => {
     setFormError(null)
     setDocError(null)
     try {
       await start.mutateAsync({
-        method,
-        installments: method === 'CREDIT_CARD' ? Number(installments) : undefined,
+        method: chosen,
+        installments: chosen === 'CREDIT_CARD' ? Number(installments) : undefined,
         document: data.needsDocument ? document_ : undefined,
       })
+      setChanging(false)
     } catch (e) {
       const { message, code } = paymentErrorInfo(e)
       if (code === 'DOCUMENTO_INVALIDO') setDocError(message)
@@ -197,7 +203,7 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
           <span className="ml-auto text-sm font-medium text-gray-700">{formatBRL(data.total)}</span>
         </h3>
 
-        {!charge && (
+        {showForm && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
               {(['PIX', 'CREDIT_CARD'] as const).map((m) => (
@@ -242,14 +248,39 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
               />
             )}
 
-            <Button onClick={submit} isLoading={start.isPending} className="w-full">
+            <Button onClick={() => submit()} isLoading={start.isPending} className="w-full">
               {method === 'PIX' ? 'Gerar Pix' : 'Continuar para o cartão'}
+            </Button>
+            {formError && <p className="text-xs text-red-600">{formError}</p>}
+            {changing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChanging(false)
+                  setFormError(null)
+                }}
+                className="w-full text-center text-xs font-medium text-gray-600 underline hover:text-gray-900"
+              >
+                Voltar para a cobrança atual
+              </button>
+            )}
+          </div>
+        )}
+
+        {charge?.method === 'PIX' && pending && !changing && pixExpired && (
+          <div className="space-y-3">
+            <p className="flex items-center gap-2 text-sm font-medium text-amber-800">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Pix expirado
+            </p>
+            <Button onClick={() => submit('PIX')} isLoading={start.isPending} className="w-full">
+              Gerar novo Pix
             </Button>
             {formError && <p className="text-xs text-red-600">{formError}</p>}
           </div>
         )}
 
-        {charge?.method === 'PIX' && pending && (
+        {charge?.method === 'PIX' && pending && !changing && !pixExpired && (
           <div className="space-y-3">
             {charge.pixImage && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -287,7 +318,7 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
           </div>
         )}
 
-        {charge?.method === 'CREDIT_CARD' && pending && (
+        {charge?.method === 'CREDIT_CARD' && pending && !changing && (
           <div className="space-y-3">
             <p className="text-sm text-gray-800">
               {charge.installmentCount}x de {formatBRL(charge.installmentValue)} no cartão
@@ -307,6 +338,21 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
             )}
             <p className="text-xs text-gray-600">Aguardando o pagamento. Esta tela atualiza sozinha quando for confirmado.</p>
           </div>
+        )}
+
+        {pending && !changing && (
+          <button
+            type="button"
+            onClick={() => {
+              setMethod(charge.method)
+              if (charge.method === 'CREDIT_CARD') setInstallments(String(charge.installmentCount))
+              setFormError(null)
+              setChanging(true)
+            }}
+            className="mt-3 w-full text-center text-xs font-medium text-blue-700 underline hover:text-blue-900"
+          >
+            Trocar forma de pagamento
+          </button>
         )}
 
         {charge && !pending && (

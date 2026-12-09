@@ -131,7 +131,7 @@ Veja também `.env.example`.
 Em Administração → Empresas, o interruptor **"Pagamento da OS"** fica embaixo da coluna Assinatura
 (no celular, é uma faixa no card da empresa). Só o super admin liga e desliga. As situações são:
 
-- **Desligado**: a empresa não vê o bloco de pagamento na OS.
+- **Desligado**: o cliente não vê o bloco (a equipe vê o aviso).
 - **Liberado**: a empresa pode cadastrar a chave; ainda aguarda a chave.
 - **Ativo**: a chave foi conferida e o webhook está registrado.
 
@@ -146,6 +146,9 @@ parcelas no cartão (de 1 a 12). O sistema:
   e um token gerado pelo próprio sistema;
 - guarda a chave cifrada e mostra só os 4 últimos caracteres.
 
+Ao remover a chave, ou ao trocar por uma chave de outra conta, as cobranças abertas são canceladas na
+conta antiga e os clientes precisam ser recriados na conta nova (o sistema faz isso sozinho na próxima cobrança).
+
 É preciso que a empresa tenha um e-mail cadastrado (ou um administrador da empresa com e-mail).
 
 ### 6.4 Webhook pausado ou removido
@@ -156,26 +159,33 @@ e também ao abrir a tela.
 
 ### 6.5 Na OS finalizada
 
-Em uma OS finalizada, com valor maior que zero e que não seja VIP, aparece o bloco **"Pagamento"**
+Em uma OS finalizada, com valor maior que zero e que não seja VIP, aparece o bloco **"Pagamento online"**
 no link público da OS e no diálogo da OS:
 
-- **Pix**: QR Code e código copia-e-cola.
-- **Cartão**: abre a página da fatura do Asaas, com o parcelamento escolhido. Os dados do cartão são
-  digitados na página do Asaas; nunca passam pelo nosso servidor.
+- **Pix**: o botão **"Gerar Pix"** mostra o QR Code e o código copia-e-cola. Se o Pix vencer, aparece
+  **"Pix expirado"** e o botão **"Gerar novo Pix"**.
+- **Cartão**: o botão **"Continuar para o cartão"** gera a cobrança e o botão **"Pagar com cartão"** abre a
+  página da fatura do Asaas, com o parcelamento escolhido. Os dados do cartão são digitados na página do
+  Asaas; nunca passam pelo nosso servidor.
+- Com a cobrança aberta, o link **"Trocar forma de pagamento"** volta à escolha entre Pix e cartão; a cobrança
+  anterior é cancelada e outra é criada.
 
 Regras:
 
 - Se o cliente não tiver CPF/CNPJ cadastrado, a página pede o documento antes de gerar a cobrança.
 - A cobrança vence em 3 dias.
 - Se o valor da OS mudar, a cobrança aberta é cancelada e uma nova é criada quando o cliente pagar.
-- Baixa manual no balcão cancela a cobrança aberta.
+- Baixa manual no balcão cancela a cobrança aberta. Se o cliente já tinha pago por ela, a cobrança fica
+  registrada como paga.
+- OS reaberta depois de paga online não gera nova cobrança.
 - A confirmação vem pelo webhook e dá baixa na OS com a forma **Pix online** ou **Cartão online**.
 - O botão **"Sincronizar com o Asaas"** consulta a cobrança no Asaas, para casos em que o webhook atrasou.
 
 Alertas para a equipe:
 
 - valor pago diferente do valor da OS;
-- cobrança duplicada (estornar pelo painel do Asaas);
+- pagamento em duplicidade: confira se a baixa manual não foi deste mesmo pagamento antes de estornar pelo
+  painel do Asaas;
 - estorno ou contestação.
 
 ### 6.6 Teste no sandbox com ngrok
@@ -187,7 +197,7 @@ Alertas para a equipe:
 4. Na tela Pagamentos da empresa de teste, cole a chave sandbox da conta e confirme. O sistema deve mostrar
    a chave com os 4 últimos caracteres e o webhook como ok.
 5. Finalize uma OS dessa empresa (valor maior que zero, cliente com CPF/CNPJ se necessário) e gere um Pix
-   no bloco "Pagamento".
+   no bloco "Pagamento online" (botão "Gerar Pix").
 6. No painel sandbox do Asaas, abra a cobrança e use **"Confirmar recebimento em dinheiro"**.
 7. Volte à OS: deve aparecer **"Pagamento confirmado"**, e a OS deve estar dada como paga com a forma Pix online.
 
