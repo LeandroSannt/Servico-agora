@@ -46,7 +46,7 @@ export const authConfig: NextAuthConfig = {
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = !!auth?.user
       // /os/ e /api/public/: página da OS compartilhada com o cliente (o token do link autoriza)
-      const isPublicRoute = ['/login', '/api/auth', '/os/', '/api/public/', '/cliente', '/api/cliente/'].some((route) =>
+      const isPublicRoute = ['/login', '/api/auth', '/os/', '/api/public/', '/cliente', '/api/cliente/', '/api/webhooks/', '/api/cron/'].some((route) =>
         nextUrl.pathname.startsWith(route)
       )
 

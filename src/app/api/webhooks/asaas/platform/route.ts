@@ -1,0 +1,101 @@
+import { NextRequest, NextResponse } from 'next/server'
+import type { InvoiceStatus } from '@prisma/client'
+import prisma from '@/lib/prisma'
+import type { AsaasWebhookPayload } from '@/lib/asaas/types'
+import { invoiceChange, isValidWebhookToken } from '@/lib/billing/webhook'
+import { onInvoiceOverdue } from '@/lib/billing/service'
+
+function statusFromPayment(status: string): InvoiceStatus {
+  if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(status)) return 'PAID'
+  if (status === 'OVERDUE') return 'OVERDUE'
+  if (status === 'REFUNDED') return 'REFUNDED'
+  return 'PENDING'
+}
+
+export async function POST(request: NextRequest) {
+  if (!isValidWebhookToken(request.headers.get('asaas-access-token'), process.env.ASAAS_WEBHOOK_TOKEN)) {
+    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
+  }
+
+  let payload: AsaasWebhookPayload
+  try {
+    payload = await request.json()
+  } catch {
+    return NextResponse.json({ error: 'Corpo inválido' }, { status: 400 })
+  }
+
+  const payment = payload?.payment
+  if (!payload?.id || !payload.event || !payment?.subscription) {
+    return NextResponse.json({ ignored: true })
+  }
+
+  try {
+    const subscription = await prisma.companySubscription.findUnique({
+      where: { asaasSubscriptionId: payment.subscription },
+      select: { id: true },
+    })
+    if (!subscription) return NextResponse.json({ ignored: true })
+
+    const now = new Date()
+    const result = await prisma.$transaction(async (tx) => {
+      try {
+        await tx.asaasWebhookEvent.create({
+          data: { id: payload.id, scope: 'platform', event: payload.event },
+        })
+      } catch (e) {
+        if ((e as { code?: string })?.code === 'P2002') return { duplicate: true as const }
+        throw e
+      }
+
+      const existing = await tx.subscriptionInvoice.findUnique({
+        where: { asaasPaymentId: payment.id },
+        select: { id: true, status: true },
+      })
+      const change = invoiceChange(payload.event, payment, existing?.status ?? null, now)
+      const dueDate = new Date(`${payment.dueDate}T00:00:00.000Z`)
+
+      if (existing) {
+        const invoice = await tx.subscriptionInvoice.update({
+          where: { id: existing.id },
+          data: {
+            value: payment.value,
+            dueDate,
+            invoiceUrl: payment.invoiceUrl ?? null,
+            ...(change ? { status: change.status, paidAt: change.paidAt } : {}),
+          },
+          select: { id: true, status: true },
+        })
+        return { duplicate: false as const, invoice, becameOverdue: change?.status === 'OVERDUE' && existing.status !== 'OVERDUE' }
+      }
+
+      const status = change?.status ?? statusFromPayment(payment.status)
+      const invoice = await tx.subscriptionInvoice.create({
+        data: {
+          subscriptionId: subscription.id,
+          asaasPaymentId: payment.id,
+          value: payment.value,
+          dueDate,
+          status,
+          paidAt: change?.paidAt ?? (status === 'PAID' ? now : null),
+          invoiceUrl: payment.invoiceUrl ?? null,
+        },
+        select: { id: true, status: true },
+      })
+      return { duplicate: false as const, invoice, becameOverdue: status === 'OVERDUE' }
+    })
+
+    if (result.duplicate) return NextResponse.json({ duplicate: true })
+
+    if (result.becameOverdue) {
+      try {
+        await onInvoiceOverdue(result.invoice.id)
+      } catch (e) {
+        console.error('[asaas-webhook] falha ao avisar fatura vencida', payment.id, e instanceof Error ? e.message : e)
+      }
+    }
+    return NextResponse.json({ ok: true })
+  } catch (e) {
+    console.error('[asaas-webhook] erro', payload.event, payment.id, e instanceof Error ? e.message : e)
+    return NextResponse.json({ error: 'Erro interno' }, { status: 500 })
+  }
+}
