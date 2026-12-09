@@ -1,6 +1,6 @@
 'use client'
 
-import { InputHTMLAttributes, forwardRef, useState, useEffect, ChangeEvent, useRef, useImperativeHandle } from 'react'
+import { InputHTMLAttributes, forwardRef, useState, useEffect, ChangeEvent, useRef, useImperativeHandle, useCallback } from 'react'
 import { cn, applyMask, unmaskValue, type MaskType } from '@/lib/utils'
 
 interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> {
@@ -11,28 +11,54 @@ interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChan
   onChange?: (e: ChangeEvent<HTMLInputElement>) => void
 }
 
+// Setter nativo de `value`: escreve no campo escondido sem passar pelo setter instalado abaixo
+const nativeValue = typeof window !== 'undefined'
+  ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+  : undefined
+
+/** Texto exibido a partir do valor real ("1234.56" → "R$ 1.234,56" na máscara de moeda). */
+function displayFromRaw(raw: unknown, mask: MaskType): string {
+  if (raw === undefined || raw === null || raw === '') return ''
+  if (mask === 'currency') {
+    const num = typeof raw === 'number' ? raw : parseFloat(String(raw))
+    return Number.isFinite(num) ? applyMask(Math.round(num * 100).toString(), mask) : ''
+  }
+  return applyMask(String(raw), mask)
+}
+
 const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, hint, id, mask, value, defaultValue, onChange, onBlur, name, ...props }, ref) => {
     const inputRef = useRef<HTMLInputElement>(null)
-    const hiddenRef = useRef<HTMLInputElement>(null)
+    const hiddenRef = useRef<HTMLInputElement | null>(null)
 
     // Calcular valor inicial com máscara
     const getInitialDisplayValue = () => {
-      const initialValue = (value ?? defaultValue ?? '') as string
-      if (!mask) return String(initialValue)
-      // Para currency, se vier um número, converter para centavos primeiro
-      if (mask === 'currency' && initialValue) {
-        const numValue = typeof initialValue === 'number' ? initialValue : parseFloat(String(initialValue))
-        if (!isNaN(numValue) && numValue > 0) {
-          // Converter para centavos (multiplicar por 100) para a máscara funcionar
-          const cents = Math.round(numValue * 100).toString()
-          return applyMask(cents, mask)
-        }
-      }
-      return applyMask(String(initialValue), mask)
+      const initialValue = value ?? defaultValue ?? ''
+      return mask ? displayFromRaw(initialValue, mask) : String(initialValue)
     }
 
     const [displayValue, setDisplayValue] = useState<string>(getInitialDisplayValue)
+
+    // Com register() do react-hook-form, o valor padrão, o reset() e o setValue() escrevem direto em
+    // hidden.value, sem evento. O setter abaixo repassa essas escritas para o texto exibido.
+    const setHiddenRef = useCallback(
+      (el: HTMLInputElement | null) => {
+        hiddenRef.current = el
+        if (!el || !mask || !nativeValue?.get || !nativeValue.set) return
+        const { get, set } = nativeValue
+        Object.defineProperty(el, 'value', {
+          configurable: true,
+          get() {
+            return get.call(this)
+          },
+          set(v: unknown) {
+            set.call(this, v === undefined || v === null ? '' : String(v))
+            setDisplayValue(displayFromRaw(v, mask))
+          },
+        })
+      },
+      [mask]
+    )
 
     // Para máscaras, expor o hidden input (com valor real) para o react-hook-form
     // Para inputs normais, expor o input normal
@@ -46,17 +72,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     // Sync display value when external value changes
     useEffect(() => {
       if (value !== undefined) {
-        const stringValue = String(value)
-        if (mask === 'currency' && value) {
-          const numValue = typeof value === 'number' ? value : parseFloat(stringValue)
-          if (!isNaN(numValue) && numValue > 0) {
-            const cents = Math.round(numValue * 100).toString()
-            setDisplayValue(applyMask(cents, mask))
-            return
-          }
-        }
-        const newDisplayValue = mask ? applyMask(stringValue, mask) : stringValue
-        setDisplayValue(newDisplayValue)
+        setDisplayValue(mask ? displayFromRaw(value, mask) : String(value))
       }
     }, [value, mask])
 
@@ -70,9 +86,9 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         // Get the raw unmasked value to send to the form
         const rawValue = unmaskValue(maskedValue, mask)
 
-        // Update hidden input value
+        // Update hidden input value (setter nativo: o texto exibido já está certo)
         if (hiddenRef.current) {
-          hiddenRef.current.value = rawValue
+          nativeValue?.set?.call(hiddenRef.current, rawValue)
         }
 
         // Create a new event object with the unmasked value
@@ -86,6 +102,8 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             ...e.target,
             value: rawValue,
             name: name || e.target.name,
+            // Com `type`, o react-hook-form lê o campo escondido e aplica valueAsNumber/setValueAs
+            type: 'hidden',
           },
         })
 
@@ -126,7 +144,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         {/* Hidden input para armazenar o valor real (sem máscara) */}
         {mask && (
           <input
-            ref={hiddenRef}
+            ref={setHiddenRef}
             type="hidden"
             name={name}
             defaultValue={rawValue}

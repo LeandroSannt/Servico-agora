@@ -111,9 +111,9 @@ export default function OrderProductsSection({ control, register, errors, storeI
                 <div className="col-span-6 sm:col-span-3">
                   <Input
                     label="Preço unit. (R$)"
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    placeholder="R$ 0,00"
+                    mask="currency"
+                    inputMode="numeric"
                     error={errors.products?.[index]?.unitPrice?.message}
                     {...register(`products.${index}.unitPrice` as const, { valueAsNumber: true })}
                   />

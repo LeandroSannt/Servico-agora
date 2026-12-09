@@ -753,9 +753,9 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                     {showValues && (
                       <Input
                         label="Preço (R$)"
-                        type="number"
-                        step="0.01"
-                        min="0"
+                        placeholder="R$ 0,00"
+                        mask="currency"
+                        inputMode="numeric"
                         error={errors.services?.[index]?.price?.message}
                         {...register(`services.${index}.price` as const, { valueAsNumber: true })}
                       />
