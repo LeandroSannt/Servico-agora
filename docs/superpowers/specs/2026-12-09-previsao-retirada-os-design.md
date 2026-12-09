@@ -49,11 +49,12 @@ listagem ordena só por data de criação.
 
 ## Telas
 
-- **OrderForm**: campo `datetime-local` "Previsão de retirada". Na edição, se o valor mudar e
-  já existia previsão, aparece "Motivo da alteração" (obrigatório).
+- **OrderForm** (só na criação): campo `datetime-local` "Previsão de retirada", obrigatório.
+- **Painel "Previsão de retirada" no detalhe da OS**: mostra a previsão e o estado, botão
+  "Alterar previsão" (nova data + motivo obrigatório quando já havia previsão) e o histórico.
+  Disponível em qualquer status até Pago. Grava por `PATCH /api/orders/[id]/pickup`.
 - **Listagem**: coluna "Retirada" com data/hora e selo do alerta; fundo da linha conforme o estado;
   no celular, a informação vai inline como as demais. Estado recalculado a cada minuto no navegador.
-- **Detalhe (OrderReceipt)**: mostra a previsão e, abaixo, o histórico de alterações com motivo.
 
 ## Fora do escopo
 
@@ -63,6 +64,9 @@ listagem ordena só por data de criação.
 
 ## Decisões minhas (para revisar)
 
-- Alterar a previsão acontece pelo formulário de edição da OS (um caminho só), não por botão separado.
+- Alterar a previsão acontece num painel próprio do detalhe da OS (não no formulário de edição,
+  que some quando a OS é finalizada — justamente quando mais se remarca). OS Paga não altera.
 - Data no passado é aceita.
-- Previsão aparece também no comprovante (detalhe) da OS.
+- O comprovante (OrderReceipt) não muda: ele também é o link público, que está fora do escopo.
+- A ordenação por retirada vale só na tela de OS (`sort=pickup`); histórico do cliente e
+  dashboard continuam por data de criação.
