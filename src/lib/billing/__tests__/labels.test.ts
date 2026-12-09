@@ -3,6 +3,8 @@ import {
   apiErrorMessage,
   billingTypeLabel,
   blockReasonLabel,
+  cycleLabel,
+  formatValueWithCycle,
   formatBRL,
   invoiceStatusLabel,
   invoiceToShare,
@@ -44,6 +46,15 @@ describe('rótulos', () => {
     expect(invoiceStatusLabel('OVERDUE')).toBe('Vencida')
     expect(invoiceStatusLabel('CANCELED')).toBe('Cancelada')
     expect(invoiceStatusLabel('REFUNDED')).toBe('Estornada')
+  })
+
+  it('ciclos de cobrança', () => {
+    expect(cycleLabel('MONTHLY')).toBe('Mensal')
+    expect(cycleLabel('QUARTERLY')).toBe('Trimestral')
+    expect(cycleLabel('SEMIANNUALLY')).toBe('Semestral')
+    expect(cycleLabel('YEARLY')).toBe('Anual')
+    expect(formatValueWithCycle(269.9, 'QUARTERLY').replace(/\s/g, ' ')).toBe('R$ 269,90 / trimestral')
+    expect(formatValueWithCycle(99.9, 'MONTHLY').replace(/\s/g, ' ')).toBe('R$ 99,90 / mensal')
   })
 
   it('motivo do bloqueio', () => {

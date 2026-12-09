@@ -21,6 +21,8 @@ import {
   SITUATION_LABELS,
   apiErrorMessage,
   billingTypeLabel,
+  CYCLE_LABELS,
+  formatValueWithCycle,
   blockReasonLabel,
   formatBRL,
   invoiceBadgeClass,
@@ -38,6 +40,15 @@ const STATUS_OPTIONS = [
   { value: '', label: 'Todas as situações' },
   ...Object.entries(SITUATION_LABELS).map(([value, label]) => ({ value, label })),
 ]
+
+const CYCLE_OPTIONS = Object.entries(CYCLE_LABELS).map(([value, label]) => ({ value, label }))
+
+type Cycle = 'MONTHLY' | 'QUARTERLY' | 'SEMIANNUALLY' | 'YEARLY'
+
+/** Valor com o ciclo ("R$ 269,90 / trimestral"); sem valor, "-". */
+function valueText(s: { monthlyValue: number | null; cycle: string | null }) {
+  return s.monthlyValue !== null ? formatValueWithCycle(s.monthlyValue, s.cycle ?? 'MONTHLY') : '-'
+}
 
 const BILLING_TYPE_OPTIONS = [
   { value: 'UNDEFINED', label: billingTypeLabel('UNDEFINED') },
@@ -151,6 +162,7 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
   const [monthlyValue, setMonthlyValue] = useState('')
   const [dueDay, setDueDay] = useState('10')
   const [billingType, setBillingType] = useState<'UNDEFINED' | 'CREDIT_CARD'>('UNDEFINED')
+  const [cycle, setCycle] = useState<Cycle>('MONTHLY')
   const [newValue, setNewValue] = useState('')
   const [grantUntil, setGrantUntil] = useState('')
 
@@ -175,6 +187,7 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
       monthlyValue: parseMoneyInput(monthlyValue),
       dueDay: dueDay.trim() === '' ? NaN : Number(dueDay),
       billingType,
+      cycle,
     })
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Dados inválidos')
@@ -249,9 +262,9 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
               </div>
             </div>
             <div>
-              <p className="text-gray-500">Valor mensal</p>
+              <p className="text-gray-500">Valor</p>
               <p className="mt-1 font-medium text-gray-900">
-                {detail.monthlyValue !== null ? formatBRL(detail.monthlyValue) : '-'}
+                {valueText(detail)}
               </p>
             </div>
             <div>
@@ -316,9 +329,16 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
           ) : (
             <section className="space-y-3 border-t border-gray-100 pt-4">
               <h3 className="text-sm font-semibold text-gray-900">Criar assinatura</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Select
+                  label="Ciclo"
+                  options={CYCLE_OPTIONS}
+                  value={cycle}
+                  onChange={(e) => setCycle(e.target.value as Cycle)}
+                  disabled={busy}
+                />
                 <Input
-                  label="Valor mensal (R$)"
+                  label="Valor de cada cobrança (R$)"
                   inputMode="decimal"
                   placeholder="0,00"
                   value={monthlyValue}
@@ -482,7 +502,7 @@ export default function SubscriptionsPage() {
     <div className="space-y-4 sm:space-y-6">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Assinaturas</h1>
-        <p className="text-sm sm:text-base text-gray-500">Acompanhe e gerencie a cobrança mensal das empresas</p>
+        <p className="text-sm sm:text-base text-gray-500">Acompanhe e gerencie a cobrança das assinaturas das empresas</p>
       </div>
 
       <Card>
@@ -555,7 +575,7 @@ export default function SubscriptionsPage() {
                 </div>
                 <p className="text-xs font-mono text-gray-600">{formatCNPJ(s.cnpj)}</p>
                 <div className="grid grid-cols-2 gap-2 text-sm text-gray-700">
-                  <span>{s.monthlyValue !== null ? formatBRL(s.monthlyValue) : '-'}</span>
+                  <span>{valueText(s)}</span>
                   <span>Venc.: {fmtDate(s.nextDueDate)}</span>
                   <span>Atraso: {overdueText(s)}</span>
                 </div>
@@ -571,7 +591,7 @@ export default function SubscriptionsPage() {
                   <TableRow>
                     <TableHead>Empresa</TableHead>
                     <TableHead>CNPJ</TableHead>
-                    <TableHead>Valor mensal</TableHead>
+                    <TableHead>Valor</TableHead>
                     <TableHead>Próximo vencimento</TableHead>
                     <TableHead>Situação</TableHead>
                     <TableHead>Dias de atraso</TableHead>
@@ -585,7 +605,7 @@ export default function SubscriptionsPage() {
                       </TableCell>
                       <TableCell className="font-mono text-sm text-gray-700">{formatCNPJ(s.cnpj)}</TableCell>
                       <TableCell className="text-gray-900">
-                        {s.monthlyValue !== null ? formatBRL(s.monthlyValue) : '-'}
+                        {valueText(s)}
                       </TableCell>
                       <TableCell className="text-gray-900">{fmtDate(s.nextDueDate)}</TableCell>
                       <TableCell>

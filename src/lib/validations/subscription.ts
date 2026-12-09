@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { todayInSaoPaulo } from '@/lib/billing/dates'
+import { SUBSCRIPTION_CYCLES } from '@/lib/asaas/types'
 
 // Valor em reais com no máximo 2 casas decimais
 const monthlyValueSchema = z
@@ -18,6 +19,7 @@ export const createSubscriptionSchema = z.object({
   monthlyValue: monthlyValueSchema,
   dueDay: z.number('Dia de vencimento inválido').int('Dia de vencimento deve ser inteiro').min(1, 'Dia de vencimento deve ser de 1 a 28').max(28, 'Dia de vencimento deve ser de 1 a 28'),
   billingType: z.enum(['UNDEFINED', 'CREDIT_CARD']),
+  cycle: z.enum(SUBSCRIPTION_CYCLES, 'Ciclo inválido').default('MONTHLY'),
 })
 
 export const subscriptionActionSchema = z.discriminatedUnion('action', [

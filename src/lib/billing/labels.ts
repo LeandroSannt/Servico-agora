@@ -34,6 +34,22 @@ export function invoiceToShare<T extends { status: string; dueDate: string; invo
   return open[0] ?? null
 }
 
+export const CYCLE_LABELS: Record<string, string> = {
+  MONTHLY: 'Mensal',
+  QUARTERLY: 'Trimestral',
+  SEMIANNUALLY: 'Semestral',
+  YEARLY: 'Anual',
+}
+
+export function cycleLabel(cycle: string): string {
+  return CYCLE_LABELS[cycle] ?? cycle
+}
+
+/** "R$ 269,90 / trimestral" */
+export function formatValueWithCycle(value: number, cycle: string): string {
+  return `${formatBRL(value)} / ${cycleLabel(cycle).toLowerCase()}`
+}
+
 const GRAY = 'bg-gray-100 text-gray-800'
 
 const SITUATION_CLASSES: Record<string, string> = {

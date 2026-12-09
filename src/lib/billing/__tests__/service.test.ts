@@ -41,12 +41,13 @@ describe('toBillingInput', () => {
 
 describe('toSubscriptionSummary', () => {
   const company = { id: 'c1', name: 'Empresa', cnpj: '12345678000190', isActive: true }
-  const base = { asaasSubscriptionId: 'sub_1', canceledAt: null, manualBlockedAt: null, accessGrantedUntil: null, invoices: [], monthlyValue: '99.9', dueDay: 10 }
+  const base = { asaasSubscriptionId: 'sub_1', canceledAt: null, manualBlockedAt: null, accessGrantedUntil: null, invoices: [], monthlyValue: '99.9', dueDay: 10, cycle: 'QUARTERLY' }
 
   it('assinatura ativa: hasActiveSubscription true e sem liberação', () => {
     const s = toSubscriptionSummary(company, base, '2026-12-09', 7)
     expect(s.hasActiveSubscription).toBe(true)
     expect(s.accessGrantedUntil).toBeNull()
+    expect(s.cycle).toBe('QUARTERLY')
   })
   it('cancelada e bloqueada manualmente: situação BLOQUEADA, mas sem assinatura ativa', () => {
     const sub = { ...base, asaasSubscriptionId: null, canceledAt: new Date('2026-12-01'), manualBlockedAt: new Date('2026-12-02') }

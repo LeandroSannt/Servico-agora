@@ -41,6 +41,7 @@ export interface SubscriptionSummary {
   accessGrantedUntil: string | null // 'YYYY-MM-DD'
   monthlyValue: number | null
   dueDay: number | null
+  cycle: string | null
   situation: BillingSituation
   blocked: boolean
   blockReason: 'MANUAL' | 'OVERDUE' | null

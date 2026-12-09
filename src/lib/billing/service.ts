@@ -2,6 +2,7 @@ import type { InvoiceStatus } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { platformAsaas } from '@/lib/asaas/client'
 import { AsaasError } from '@/lib/asaas/types'
+import type { SubscriptionCycle } from '@/lib/asaas/types'
 import { graceDays, nextDueDate, todayInSaoPaulo } from './dates'
 import { billingState } from './state'
 import type { BillingInput, BillingState } from './state'
@@ -81,6 +82,7 @@ type SummarySub =
   | (NonNullable<Parameters<typeof toBillingInput>[0]> & {
       monthlyValue: { toString(): string } | null
       dueDay: number | null
+      cycle: string
     })
   | null
 
@@ -110,6 +112,7 @@ export function toSubscriptionSummary(
     accessGrantedUntil: sub?.accessGrantedUntil ? dayOf(sub.accessGrantedUntil) : null,
     monthlyValue: sub?.monthlyValue != null ? Math.round(Number(sub.monthlyValue) * 100) / 100 : null,
     dueDay: sub?.dueDay ?? null,
+    cycle: sub?.cycle ?? null,
     situation: state.situation,
     blocked: state.blocked,
     blockReason: state.blockReason,
@@ -148,13 +151,13 @@ function assertNotActive(sub: { asaasSubscriptionId: string | null; canceledAt: 
 
 export async function createSubscription(
   companyId: string,
-  input: { monthlyValue: number; dueDay: number; billingType: 'UNDEFINED' | 'CREDIT_CARD' }
+  input: { monthlyValue: number; dueDay: number; billingType: 'UNDEFINED' | 'CREDIT_CARD'; cycle: SubscriptionCycle }
 ): Promise<void> {
   const company = await prisma.company.findUnique({ where: { id: companyId } })
   if (!company) throw new BillingError(404, 'Empresa não encontrada')
 
   const asaas = platformAsaas()
-  const data = { monthlyValue: input.monthlyValue, dueDay: input.dueDay, billingType: input.billingType }
+  const data = { monthlyValue: input.monthlyValue, dueDay: input.dueDay, billingType: input.billingType, cycle: input.cycle }
 
   // Fase 1 (própria transação): garante a linha e o cliente no Asaas. Como confirma antes da fase 2,
   // o id do cliente sobrevive a uma falha na criação da assinatura e a próxima tentativa o reaproveita.
@@ -190,6 +193,7 @@ export async function createSubscription(
         await asaas.createSubscription({
           customer: customerId,
           billingType: input.billingType,
+          cycle: input.cycle,
           value: input.monthlyValue,
           nextDueDate: nextDueDate(input.dueDay, todayInSaoPaulo(new Date())),
           description: `Assinatura Serviço Agora - ${company.name}`,

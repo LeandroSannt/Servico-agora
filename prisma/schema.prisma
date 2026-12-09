@@ -714,6 +714,7 @@ model CompanySubscription {
   monthlyValue        Decimal? @db.Decimal(10, 2) @map("monthly_value")
   dueDay              Int?     @map("due_day") // 1 a 28
   billingType         String   @default("UNDEFINED") @map("billing_type") // UNDEFINED (boleto/Pix à escolha) | CREDIT_CARD
+  cycle               String   @default("MONTHLY") // MONTHLY | QUARTERLY | SEMIANNUALLY | YEARLY (valor = cada cobrança do ciclo)
   asaasCustomerId     String?  @map("asaas_customer_id")
   asaasSubscriptionId String?  @unique @map("asaas_subscription_id")
 

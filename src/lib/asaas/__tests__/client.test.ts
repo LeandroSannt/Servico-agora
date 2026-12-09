@@ -10,17 +10,17 @@ describe('cliente do Asaas', () => {
     expect(asaasBaseUrl('production')).toBe('https://api.asaas.com/v3')
   })
 
-  it('manda a chave no cabeçalho access_token e o ciclo mensal', async () => {
+  it('manda a chave no cabeçalho access_token e o ciclo pedido', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'sub_1' }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const r = await createAsaasClient('chave', 'sandbox').createSubscription({
-      customer: 'cus_1', billingType: 'UNDEFINED', value: 199.9, nextDueDate: '2026-12-10', description: 'x', externalReference: 'co1',
+      customer: 'cus_1', billingType: 'UNDEFINED', cycle: 'QUARTERLY', value: 199.9, nextDueDate: '2026-12-10', description: 'x', externalReference: 'co1',
     })
     expect(r).toEqual({ id: 'sub_1' })
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://api-sandbox.asaas.com/v3/subscriptions')
     expect(init.headers.access_token).toBe('chave')
-    expect(JSON.parse(init.body)).toMatchObject({ cycle: 'MONTHLY', value: 199.9, nextDueDate: '2026-12-10' })
+    expect(JSON.parse(init.body)).toMatchObject({ cycle: 'QUARTERLY', value: 199.9, nextDueDate: '2026-12-10' })
   })
 
   it('erro do Asaas vira AsaasError com as descrições, sem a chave na mensagem', async () => {

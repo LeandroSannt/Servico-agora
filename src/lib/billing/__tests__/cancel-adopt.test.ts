@@ -59,7 +59,7 @@ describe('cancelSubscription', () => {
 })
 
 describe('createSubscription: adoção', () => {
-  const input = { monthlyValue: 100, dueDay: 10, billingType: 'UNDEFINED' as const }
+  const input = { monthlyValue: 100, dueDay: 10, billingType: 'UNDEFINED' as const, cycle: 'YEARLY' as const }
 
   beforeEach(() => {
     prismaMock.company.findUnique.mockResolvedValue({ id: 'c1', name: 'E', cnpj: '12.345.678/0001-90', email: 'e@x.com' })
@@ -89,5 +89,6 @@ describe('createSubscription: adoção', () => {
     ])
     await createSubscription('c1', input)
     expect(asaas.createSubscription).toHaveBeenCalledTimes(1)
+    expect(asaas.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ cycle: 'YEARLY', value: 100 }))
   })
 })

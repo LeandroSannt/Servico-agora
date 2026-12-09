@@ -1,12 +1,13 @@
 import { mockAsaasClient } from './mock'
 import { AsaasError } from './types'
-import type { AsaasBillingType, AsaasPayment } from './types'
+import type { AsaasBillingType, AsaasPayment, SubscriptionCycle } from './types'
 
 export interface AsaasClient {
   createCustomer(input: { name: string; cpfCnpj: string; email?: string; externalReference?: string }): Promise<{ id: string }>
   createSubscription(input: {
     customer: string
     billingType: AsaasBillingType
+    cycle: SubscriptionCycle
     value: number
     nextDueDate: string
     description: string
@@ -87,7 +88,7 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
     },
     async createSubscription(input) {
       return requireId(
-        await request<{ id?: string } | null>('POST', '/subscriptions', { ...input, cycle: 'MONTHLY' }),
+        await request<{ id?: string } | null>('POST', '/subscriptions', input),
       )
     },
     async updateSubscriptionValue(id, value) {
