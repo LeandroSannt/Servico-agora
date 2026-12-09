@@ -81,11 +81,14 @@ comando `curl` e conferindo que responde 200; resposta 401 = segredo diferente d
 - Paginação (`offset`/`limit`/`hasMore`) em `GET /subscriptions/{id}/payments` e em
   `GET /subscriptions?customer=`.
 - Formato da resposta da listagem de assinaturas.
+- Cancelar (`DELETE /subscriptions/{id}`) remove as cobranças pendentes no Asaas.
+- A listagem de assinaturas do cliente marca as removidas com a flag `deleted` (a adoção ignora as `deleted`).
 
 ## 5. Recuperação
 
 - Webhook perdido (ex.: VPS fora do ar): em `/admin/assinaturas`, "Sincronizar com o Asaas" na empresa.
   Se o Asaas pausar a fila de envio após falhas repetidas, verifique e reative-a no painel (confirmar na tela).
+  Faturas que o "Sincronizar" encontra já vencidas não geram o e-mail de atraso; o aviso final diário continua cobrindo esse caso.
 - Empresa bloqueada por engano: "Liberar acesso até" (informe uma data).
 - Bloqueio manual não é desfeito por pagamento: a empresa continua bloqueada até você usar "Desbloquear".
 
