@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { updateOrderStatusSchema, serviceOrderSchema } from '@/lib/validations'
 import { sendOrderFinishedEmail } from '@/lib/email/send-email'
-import { sendOrderStatusWhatsApp, sendOrderPaidWhatsApp } from '@/lib/whatsapp'
+import { sendOrderStatusWhatsApp } from '@/lib/whatsapp'
 import { requireOrderAccess } from '@/lib/orders/access'
 import { companyLogoUrl } from '@/lib/company-logo'
 import { orderDateFromInput } from '@/lib/order-date'
@@ -15,6 +15,7 @@ import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
 import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { loadOrderEquipmentKm, syncOrderMaintenance } from '@/lib/strava/order-maintenance'
+import { markOrderPaid } from '@/lib/orders/mark-paid'
 
 const isDone = (status: string) => status === 'FINISHED' || status === 'PAID'
 
@@ -125,15 +126,6 @@ export async function PATCH(
       updateData.finishedAt = new Date()
     }
 
-    // Se está marcando como pago, adicionar data de pagamento
-    if (status === 'PAID' && existingOrder.status !== 'PAID') {
-      updateData.paidAt = new Date()
-      // Se não tinha finishedAt, também marca como finalizado
-      if (!existingOrder.finishedAt) {
-        updateData.finishedAt = new Date()
-      }
-    }
-
     // Se está pausado, salvar o motivo
     if (status === 'PAUSED') {
       updateData.pausedReason = pausedReason || null
@@ -142,79 +134,51 @@ export async function PATCH(
       updateData.pausedReason = null
     }
 
-    // Ao concluir a OS: grava o km de cada bike e zera os componentes que os serviços renovam.
-    // O km confirmado no balcão vale sobre o do Strava; a busca fica fora da transação.
-    const isCompleting = isDone(status) && !isDone(existingOrder.status)
-    const kmByEquipment: Record<string, number> = {}
-    if (isCompleting) {
-      for (const e of await loadOrderEquipmentKm(id)) {
-        if (e.suggestedKm !== null) kmByEquipment[e.id] = e.suggestedKm
-      }
-      Object.assign(kmByEquipment, equipmentKm)
+    const orderInclude = {
+      client: true,
+      createdBy: {
+        select: { id: true, name: true },
+      },
+      store: {
+        include: {
+          company: true,
+        },
+      },
+      services: orderServicesInclude,
+      products: orderProductsInclude,
     }
 
-    const order = await prisma.$transaction(async (tx) => {
-      const updated = await tx.serviceOrder.update({
-        where: { id },
-        data: updateData,
-        include: {
-          client: true,
-          createdBy: {
-            select: { id: true, name: true },
-          },
-          store: {
-            include: {
-              company: true,
-            },
-          },
-          services: orderServicesInclude,
-          products: orderProductsInclude,
-        },
-      })
-      if (isCompleting) await syncOrderMaintenance(tx, id, kmByEquipment, recommendations)
-      return updated
-    })
-
-    // Enviar notificações baseadas no status
+    let order
     if (status === 'PAID') {
-      // Enviar WhatsApp com PDF quando status for PAID
-      if (order.client.phone) {
-        try {
-          const paidData = {
-            clientName: order.client.name,
-            clientPhone: order.client.phone,
-            clientEmail: order.client.email,
-            orderNumber: order.orderNumber,
-            storeName: order.store.name,
-            companyName: order.store.company.name,
-            companyId: order.store.company.id,
-            services: order.services.map((s) => ({
-              name: displayServiceName(s),
-              price: chargedPrice(s),
-              quantity: s.quantity,
-              description: s.description,
-              equipments: s.equipments.map((e) => e.equipment.name),
-            })),
-            products: order.products.map((p) => ({
-              name: p.name,
-              quantity: p.quantity,
-              unitPrice: Number(p.unitPrice),
-            })),
-            totalAmount: Number(order.totalAmount),
-            discountPercent: order.isVipOrder ? 0 : Number(order.discountPercent),
-            description: order.description,
-            createdAt: order.createdAt,
-            finishedAt: order.finishedAt,
-            paidAt: order.paidAt,
-          }
-
-          await sendOrderPaidWhatsApp(paidData)
-        } catch (whatsappError) {
-          console.error('Erro ao enviar WhatsApp com PDF:', whatsappError)
-          // Não falhar a requisição por causa do WhatsApp
-        }
-      }
+      // Baixa manual: função compartilhada com o webhook do gateway (transação, manutenção, recibo).
+      // O km confirmado no balcão vale sobre o sugerido do Strava.
+      await markOrderPaid(id, { method: 'MANUAL', completion: { kmByEquipment: equipmentKm, recommendations } })
+      order = await prisma.serviceOrder.findUniqueOrThrow({ where: { id }, include: orderInclude })
     } else {
+      // Ao concluir a OS: grava o km de cada bike e zera os componentes que os serviços renovam.
+      // O km confirmado no balcão vale sobre o do Strava; a busca fica fora da transação.
+      const isCompleting = isDone(status) && !isDone(existingOrder.status)
+      const kmByEquipment: Record<string, number> = {}
+      if (isCompleting) {
+        for (const e of await loadOrderEquipmentKm(id)) {
+          if (e.suggestedKm !== null) kmByEquipment[e.id] = e.suggestedKm
+        }
+        Object.assign(kmByEquipment, equipmentKm)
+      }
+
+      order = await prisma.$transaction(async (tx) => {
+        const updated = await tx.serviceOrder.update({
+          where: { id },
+          data: updateData,
+          include: orderInclude,
+        })
+        if (isCompleting) await syncOrderMaintenance(tx, id, kmByEquipment, recommendations)
+        return updated
+      })
+    }
+
+    // Enviar notificações baseadas no status (o recibo de PAID sai dentro de markOrderPaid)
+    if (status !== 'PAID') {
       // Dados comuns para notificações (status diferentes de PAID)
       const notificationData = {
         clientName: order.client.name,
