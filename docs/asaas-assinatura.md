@@ -76,6 +76,11 @@ comando `curl` e conferindo que responde 200; resposta 401 = segredo diferente d
    veja a situação virar "Atrasada" e, após `BILLING_GRACE_DAYS`, o bloqueio.
 6. Webhook em ambiente local é opcional: o sandbox precisa de uma URL pública (um túnel, ex.:
    ngrok/cloudflared). Sem túnel, use "Sincronizar com o Asaas" para puxar o estado.
+   Testado em 09/12/2026 com `ngrok http 3001`: o sandbox entregou `PAYMENT_CREATED`, `SUBSCRIPTION_CREATED`,
+   `PAYMENT_RECEIVED` (após `receiveInCash`) e `SUBSCRIPTION_DELETED`, todos com 200; a fatura virou Paga e a
+   empresa Em dia só pelo webhook, sem sincronizar. Sem o header `asaas-access-token` a rota responde 401.
+   Eventos de assinatura (`SUBSCRIPTION_*`) são aceitos e ignorados. O endereço do ngrok gratuito muda a cada
+   reinício: desative o webhook de teste no painel depois.
 
 ### Pontos a confirmar no sandbox
 
