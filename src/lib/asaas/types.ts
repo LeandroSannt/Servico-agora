@@ -13,6 +13,7 @@ export interface AsaasPayment {
   status: string // PENDING, RECEIVED, CONFIRMED, OVERDUE, REFUNDED...
   invoiceUrl?: string | null
   paymentDate?: string | null
+  confirmedDate?: string | null
   externalReference?: string | null
   installment?: string | null
   billingType?: string
