@@ -1,24 +1,21 @@
 'use client'
 
+// Assinatura de uma empresa (super admin): criar, link de pagamento, valor, bloqueio, liberação e faturas.
+
 import { useRef, useState } from 'react'
-import { Search, CreditCard, ExternalLink, Copy, Check } from 'lucide-react'
-import { Button, Input, Select, EmptyState, Modal, Pagination } from '@/components/ui'
-import { Card, CardContent } from '@/components/ui/Card'
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
+import { ExternalLink, Copy, Check } from 'lucide-react'
+import { Button, Input, Select, Modal } from '@/components/ui'
 import {
-  useSubscriptions,
   useSubscriptionDetail,
   useCreateSubscription,
   useSubscriptionAction,
   useCancelSubscription,
-  type SubscriptionSummary,
   type SubscriptionInvoice,
 } from '@/hooks/api'
 import { formatCNPJ } from '@/lib/utils'
 import { formatBillingDate } from '@/lib/billing/banner'
 import { todayInSaoPaulo } from '@/lib/billing/dates'
 import {
-  SITUATION_LABELS,
   apiErrorMessage,
   billingTypeLabel,
   CYCLE_LABELS,
@@ -34,19 +31,12 @@ import {
 } from '@/lib/billing/labels'
 import { createSubscriptionSchema, subscriptionActionSchema } from '@/lib/validations/subscription'
 
-const PAGE_SIZE = 10
-
-const STATUS_OPTIONS = [
-  { value: '', label: 'Todas as situações' },
-  ...Object.entries(SITUATION_LABELS).map(([value, label]) => ({ value, label })),
-]
-
 const CYCLE_OPTIONS = Object.entries(CYCLE_LABELS).map(([value, label]) => ({ value, label }))
 
 type Cycle = 'MONTHLY' | 'QUARTERLY' | 'SEMIANNUALLY' | 'YEARLY'
 
 /** Valor com o ciclo ("R$ 269,90 / trimestral"); sem valor, "-". */
-function valueText(s: { monthlyValue: number | null; cycle: string | null }) {
+export function valueText(s: { monthlyValue: number | null; cycle: string | null }) {
   return s.monthlyValue !== null ? formatValueWithCycle(s.monthlyValue, s.cycle ?? 'MONTHLY') : '-'
 }
 
@@ -55,10 +45,10 @@ const BILLING_TYPE_OPTIONS = [
   { value: 'CREDIT_CARD', label: billingTypeLabel('CREDIT_CARD') },
 ]
 
-function SituationBadge({ situation }: { situation: string }) {
+export function SituationBadge({ situation }: { situation: string }) {
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${situationBadgeClass(situation)}`}
+      className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium ${situationBadgeClass(situation)}`}
     >
       {situationLabel(situation)}
     </span>
@@ -69,9 +59,6 @@ function fmtDate(date: string | null) {
   return date ? formatBillingDate(date) : '-'
 }
 
-// ---------------------------------------------------------------------------
-// Detalhe da empresa (modal)
-// ---------------------------------------------------------------------------
 
 // Link da fatura em aberto, para o admin mandar à empresa (ex.: cliente ao lado, sem acesso ao e-mail)
 function PaymentLinkBox({ invoices }: { invoices: SubscriptionInvoice[] }) {
@@ -152,7 +139,7 @@ function PaymentLinkBox({ invoices }: { invoices: SubscriptionInvoice[] }) {
   )
 }
 
-function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; onClose: () => void }) {
+export default function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; onClose: () => void }) {
   const { data: detail, isLoading, isError } = useSubscriptionDetail(companyId)
   const createMutation = useCreateSubscription()
   const actionMutation = useSubscriptionAction()
@@ -479,160 +466,5 @@ function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; on
         </div>
       )}
     </Modal>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Lista
-// ---------------------------------------------------------------------------
-
-export default function SubscriptionsPage() {
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
-  const [page, setPage] = useState(1)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-
-  const { data, isLoading, isError, refetch } = useSubscriptions({ search, status, page, limit: PAGE_SIZE })
-  const rows = data?.data ?? []
-  const pagination = data?.pagination
-
-  const overdueText = (s: SubscriptionSummary) => (s.overdueDays > 0 ? `${s.overdueDays} dia(s)` : '-')
-
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Assinaturas</h1>
-        <p className="text-sm sm:text-base text-gray-500">Acompanhe e gerencie a cobrança das assinaturas das empresas</p>
-      </div>
-
-      <Card>
-        <CardContent className="py-3 sm:py-4">
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <Input
-                placeholder="Buscar por nome ou CNPJ..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value)
-                  setPage(1)
-                }}
-                className="pl-10"
-              />
-            </div>
-            <div className="sm:w-56">
-              <Select
-                aria-label="Filtrar por situação"
-                options={STATUS_OPTIONS}
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value)
-                  setPage(1)
-                }}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
-      ) : isError ? (
-        <Card>
-          <CardContent className="py-12 text-center space-y-3">
-            <p className="text-sm font-medium text-red-700">Não foi possível carregar as assinaturas.</p>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              Tentar novamente
-            </Button>
-          </CardContent>
-        </Card>
-      ) : rows.length === 0 ? (
-        <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={<CreditCard className="w-8 h-8" />}
-              title="Nenhuma empresa encontrada"
-              description="Ajuste a busca ou o filtro de situação"
-            />
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          {/* Mobile */}
-          <div className="lg:hidden space-y-3">
-            {rows.map((s) => (
-              <button
-                key={s.companyId}
-                type="button"
-                onClick={() => setSelectedId(s.companyId)}
-                className="w-full text-left bg-white rounded-lg shadow-sm border p-4 space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium text-gray-900 truncate">{s.name}</p>
-                  <SituationBadge situation={s.situation} />
-                </div>
-                <p className="text-xs font-mono text-gray-600">{formatCNPJ(s.cnpj)}</p>
-                <div className="grid grid-cols-2 gap-2 text-sm text-gray-700">
-                  <span>{valueText(s)}</span>
-                  <span>Venc.: {fmtDate(s.nextDueDate)}</span>
-                  <span>Atraso: {overdueText(s)}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Desktop */}
-          <Card className="hidden lg:block">
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Empresa</TableHead>
-                    <TableHead>CNPJ</TableHead>
-                    <TableHead>Valor</TableHead>
-                    <TableHead>Próximo vencimento</TableHead>
-                    <TableHead>Situação</TableHead>
-                    <TableHead>Dias de atraso</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((s) => (
-                    <TableRow key={s.companyId} className="cursor-pointer" onClick={() => setSelectedId(s.companyId)}>
-                      <TableCell>
-                        <span className="font-medium text-gray-900">{s.name}</span>
-                      </TableCell>
-                      <TableCell className="font-mono text-sm text-gray-700">{formatCNPJ(s.cnpj)}</TableCell>
-                      <TableCell className="text-gray-900">
-                        {valueText(s)}
-                      </TableCell>
-                      <TableCell className="text-gray-900">{fmtDate(s.nextDueDate)}</TableCell>
-                      <TableCell>
-                        <SituationBadge situation={s.situation} />
-                      </TableCell>
-                      <TableCell className="text-gray-900">{overdueText(s)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          {pagination && (
-            <Pagination
-              page={pagination.page}
-              totalPages={pagination.totalPages}
-              total={pagination.total}
-              limit={pagination.limit}
-              onPageChange={setPage}
-              itemLabel="empresas"
-            />
-          )}
-        </>
-      )}
-
-      {selectedId && <SubscriptionDetailModal key={selectedId} companyId={selectedId} onClose={() => setSelectedId(null)} />}
-    </div>
   )
 }

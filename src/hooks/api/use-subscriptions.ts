@@ -30,7 +30,7 @@ export function useBillingStatus() {
   })
 }
 
-// ---- Área do super admin (/admin/assinaturas) ----
+// ---- Assinatura de uma empresa (super admin, tela Empresas) ----
 
 export interface SubscriptionSummary {
   companyId: string
@@ -63,32 +63,6 @@ export interface SubscriptionDetail extends SubscriptionSummary {
   invoices: SubscriptionInvoice[]
 }
 
-interface SubscriptionsResponse {
-  data: SubscriptionSummary[]
-  pagination: { page: number; limit: number; total: number; totalPages: number }
-}
-
-interface UseSubscriptionsParams {
-  search?: string
-  status?: string
-  page?: number
-  limit?: number
-}
-
-export function useSubscriptions(params: UseSubscriptionsParams = {}) {
-  const { search = '', status = '', page = 1, limit = 10 } = params
-
-  return useQuery<SubscriptionsResponse>({
-    queryKey: ['subscriptions', { search, status, page, limit }],
-    queryFn: async () => {
-      const { data } = await axios.get<SubscriptionsResponse>('/api/admin/subscriptions', {
-        params: { search: search || undefined, status: status || undefined, page, limit },
-      })
-      return data
-    },
-  })
-}
-
 export function useSubscriptionDetail(companyId: string | null) {
   return useQuery<SubscriptionDetail>({
     queryKey: ['subscription', companyId],
@@ -103,7 +77,7 @@ export function useSubscriptionDetail(companyId: string | null) {
 function useInvalidateSubscriptions() {
   const queryClient = useQueryClient()
   return (companyId: string) => {
-    queryClient.invalidateQueries({ queryKey: ['subscriptions'] })
+    queryClient.invalidateQueries({ queryKey: ['companies'] }) // a lista de Empresas mostra a situação
     queryClient.invalidateQueries({ queryKey: ['subscription', companyId] })
     queryClient.invalidateQueries({ queryKey: ['billing-status'] })
   }

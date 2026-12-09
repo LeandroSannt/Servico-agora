@@ -4,9 +4,12 @@ import { companySchema } from '@/lib/validations'
 import { requireRoles } from '@/lib/auth-utils'
 import { InvalidLogoError } from '@/lib/company-logo'
 import { logoUpdateData, toPublicCompany } from '@/lib/company-logo-data'
+import { graceDays, todayInSaoPaulo } from '@/lib/billing/dates'
+import { companyBilling, companyBillingInclude, isBillingSituation } from '@/lib/billing/company-billing'
 
 // GET /api/companies - Listar empresas
 // SUPER_ADMIN vê todas; COMPANY_ADMIN vê só a própria (para os selects de empresa dos formulários)
+// Para o SUPER_ADMIN, cada empresa traz `billing` (situação da assinatura); `billingStatus` filtra por ela.
 export async function GET(request: NextRequest) {
   try {
     const { user, error } = await requireRoles(['SUPER_ADMIN', 'COMPANY_ADMIN'])
@@ -16,6 +19,12 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '10')
+    const billingStatus = searchParams.get('billingStatus')
+    const isSuperAdmin = user!.role === 'SUPER_ADMIN'
+
+    if (billingStatus && !isBillingSituation(billingStatus)) {
+      return NextResponse.json({ error: 'Situação de assinatura inválida' }, { status: 400 })
+    }
 
     const where: Record<string, unknown> = {}
 
@@ -35,6 +44,37 @@ export async function GET(request: NextRequest) {
         { cnpj: { contains: search, mode: 'insensitive' } },
         { email: { contains: search, mode: 'insensitive' } },
       ]
+    }
+
+    if (isSuperAdmin) {
+      const include = { _count: { select: { stores: true, users: true } }, ...companyBillingInclude }
+      const today = todayInSaoPaulo(new Date())
+      const grace = graceDays()
+      const toRow = <C extends Parameters<typeof companyBilling>[0] & Parameters<typeof toPublicCompany>[0] & { subscription: Parameters<typeof companyBilling>[1] }>(c: C) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { subscription, ...company } = c
+        return { ...toPublicCompany(company), billing: companyBilling(c, c.subscription, today, grace) }
+      }
+
+      // A situação é calculada em memória: com filtro, filtra e pagina depois do cálculo
+      if (billingStatus) {
+        const all = (await prisma.company.findMany({ where, include, orderBy: { createdAt: 'desc' } }))
+          .map(toRow)
+          .filter((c) => c.billing.situation === billingStatus)
+        return NextResponse.json({
+          data: all.slice((page - 1) * limit, page * limit),
+          pagination: { page, limit, total: all.length, totalPages: Math.ceil(all.length / limit) },
+        })
+      }
+
+      const [companies, total] = await Promise.all([
+        prisma.company.findMany({ where, include, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
+        prisma.company.count({ where }),
+      ])
+      return NextResponse.json({
+        data: companies.map(toRow),
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      })
     }
 
     const [companies, total] = await Promise.all([

@@ -22,6 +22,17 @@ interface Company {
     stores: number
     users: number
   }
+  /** Só para o super admin: situação da assinatura da empresa */
+  billing?: CompanyBilling
+}
+
+export interface CompanyBilling {
+  situation: 'SEM_ASSINATURA' | 'EM_DIA' | 'ATRASADA' | 'BLOQUEADA' | 'CANCELADA'
+  blocked: boolean
+  monthlyValue: number | null
+  cycle: string | null
+  nextDueDate: string | null // 'YYYY-MM-DD'
+  overdueDays: number
 }
 
 interface CompaniesResponse {
@@ -38,16 +49,18 @@ interface UseCompaniesParams {
   search?: string
   page?: number
   limit?: number
+  /** Filtro por situação da assinatura (super admin) */
+  billingStatus?: string
 }
 
 export function useCompanies(params: UseCompaniesParams = {}) {
-  const { search = '', page = 1, limit = 10 } = params
+  const { search = '', page = 1, limit = 10, billingStatus = '' } = params
 
   return useQuery<CompaniesResponse>({
-    queryKey: ['companies', { search, page, limit }],
+    queryKey: ['companies', { search, page, limit, billingStatus }],
     queryFn: async () => {
       const { data } = await axios.get('/api/companies', {
-        params: { search, page, limit },
+        params: { search, page, limit, billingStatus: billingStatus || undefined },
       })
       return data
     },

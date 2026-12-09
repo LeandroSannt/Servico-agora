@@ -1,4 +1,4 @@
-// Rótulos, cores e formatação da tela de assinaturas do super admin (puro, sem dependências).
+// Rótulos, cores e formatação da assinatura das empresas na tela do super admin (puro, sem dependências).
 
 export const SITUATION_LABELS: Record<string, string> = {
   SEM_ASSINATURA: 'Sem assinatura',

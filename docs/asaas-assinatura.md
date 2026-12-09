@@ -69,9 +69,9 @@ comando `curl` e conferindo que responde 200; resposta 401 = segredo diferente d
 
 1. No ambiente de teste, use `ASAAS_ENV=sandbox` e a chave do sandbox (`https://api-sandbox.asaas.com/v3`;
    produção usa `https://api.asaas.com/v3`). Em dev: `ASAAS_MOCK=false` e `ASAAS_API_KEY=\$aact_hmlg_...`.
-2. Em `/admin/assinaturas`, crie a assinatura de uma empresa de teste.
+2. Em Administração → Empresas, clique em "Criar assinatura" na coluna Assinatura de uma empresa de teste.
 3. No painel do sandbox do Asaas, abra a cobrança gerada e confirme o pagamento (o sandbox permite).
-4. Na tela de assinaturas, a situação deve passar para "Em dia".
+4. Na coluna Assinatura da tela Empresas, a situação deve passar para "Em dia".
 5. Vencimento: no sandbox, crie/edite uma cobrança com data vencida (ou aguarde o `PAYMENT_OVERDUE`) e
    veja a situação virar "Atrasada" e, após `BILLING_GRACE_DAYS`, o bloqueio.
 6. Webhook em ambiente local é opcional: o sandbox precisa de uma URL pública (um túnel, ex.:
@@ -91,7 +91,7 @@ Confirmado no sandbox em 09/12/2026: `GET /subscriptions?customer=` responde
 
 ## 5. Recuperação
 
-- Webhook perdido (ex.: VPS fora do ar): em `/admin/assinaturas`, "Sincronizar com o Asaas" na empresa.
+- Webhook perdido (ex.: VPS fora do ar): em Empresas, abra a assinatura da empresa e use "Sincronizar com o Asaas".
   Se o Asaas pausar a fila de envio após falhas repetidas, verifique e reative-a no painel (confirmar na tela).
   Faturas que o "Sincronizar" encontra já vencidas não geram o e-mail de atraso; o aviso final diário continua cobrindo esse caso.
 - Empresa bloqueada por engano: "Liberar acesso até" (informe uma data).
