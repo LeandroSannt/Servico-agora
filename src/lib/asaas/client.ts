@@ -23,12 +23,14 @@ export interface AsaasSubscriptionSummary {
   status: string // ACTIVE, INACTIVE, EXPIRED
   value: number
   nextDueDate: string
+  deleted?: boolean
 }
 
 export function asaasBaseUrl(env: string | undefined): string {
   return env === 'production' ? 'https://api.asaas.com/v3' : 'https://api-sandbox.asaas.com/v3'
 }
 
+const REQUEST_TIMEOUT_MS = 20000
 const PAGE_SIZE = 100
 const MAX_PAGES = 50
 
@@ -36,15 +38,25 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
   const baseUrl = asaasBaseUrl(env)
 
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers: {
-        access_token: apiKey,
-        'User-Agent': 'servico-agora',
-        'Content-Type': 'application/json',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+          access_token: apiKey,
+          'User-Agent': 'servico-agora',
+          'Content-Type': 'application/json',
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        // Roda dentro de transação com trava de 30 s: não pode esperar indefinidamente
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+    } catch (e) {
+      if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+        throw new AsaasError(0, ['O Asaas demorou demais para responder. Tente novamente.'])
+      }
+      throw e
+    }
     const text = await res.text()
     let data: unknown = null
     try {

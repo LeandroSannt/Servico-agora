@@ -80,6 +80,8 @@ describe('onInvoiceOverdue', () => {
     ['fatura de assinatura anterior', () => sub({}, [invoice({ asaasSubscriptionId: 'sub_old' })])],
     ['bloqueio manual', () => sub({ manualBlockedAt: new Date() })],
     ['fatura não vencida', () => sub({}, [invoice({ status: 'PAID' })])],
+    ['já bloqueada por atraso', () => sub({}, [invoice({ dueDate: d('2026-12-01') })])],
+    ['data de bloqueio passada com liberação ativa', () => sub({ accessGrantedUntil: d('2026-12-20') }, [invoice({ dueDate: d('2026-12-01') })])],
   ])('não envia: %s', async (_n, build) => {
     load(build())
     await onInvoiceOverdue('inv1', NOW)

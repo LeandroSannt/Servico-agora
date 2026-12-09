@@ -1,6 +1,7 @@
 import type { InvoiceStatus } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { platformAsaas } from '@/lib/asaas/client'
+import { AsaasError } from '@/lib/asaas/types'
 import { graceDays, nextDueDate, todayInSaoPaulo } from './dates'
 import { billingState } from './state'
 import type { BillingInput, BillingState } from './state'
@@ -59,7 +60,7 @@ export function toBillingInput(
 export async function loadBillingState(
   companyId: string,
   now: Date = new Date()
-): Promise<BillingState & { openInvoice: { value: number; dueDate: string; invoiceUrl: string | null } | null }> {
+): Promise<BillingState & { accessGrantedUntil: string | null; openInvoice: { value: number; dueDate: string; invoiceUrl: string | null } | null }> {
   const sub = await prisma.companySubscription.findUnique({
     where: { companyId },
     include: {
@@ -71,6 +72,7 @@ export async function loadBillingState(
   const open = current.find((i) => i.status === 'OVERDUE') ?? current.find((i) => i.status === 'PENDING')
   return {
     ...state,
+    accessGrantedUntil: sub?.accessGrantedUntil ? dayOf(sub.accessGrantedUntil) : null,
     openInvoice: open ? { value: Number(open.value), dueDate: dayOf(open.dueDate), invoiceUrl: open.invoiceUrl } : null,
   }
 }
@@ -181,7 +183,7 @@ export async function createSubscription(
     if (!row) throw new BillingError(409, 'Assinatura não encontrada')
 
     // Uma criação anterior pode ter dado certo no Asaas sem gravar aqui: adota em vez de duplicar
-    const active = (await asaas.listCustomerSubscriptions(customerId)).find((s) => s.status === 'ACTIVE')
+    const active = (await asaas.listCustomerSubscriptions(customerId)).find((s) => s.status === 'ACTIVE' && !s.deleted)
     const subscriptionId =
       active?.id ??
       (
@@ -216,7 +218,12 @@ export async function changeSubscriptionValue(companyId: string, monthlyValue: n
 
 export async function cancelSubscription(companyId: string): Promise<void> {
   const sub = await requireActiveSubscription(companyId)
-  await platformAsaas().cancelSubscription(sub.asaasSubscriptionId)
+  try {
+    await platformAsaas().cancelSubscription(sub.asaasSubscriptionId)
+  } catch (e) {
+    // 404: já removida no painel do Asaas (ou um cancelamento anterior deu certo lá e falhou aqui)
+    if (!(e instanceof AsaasError && e.status === 404)) throw e
+  }
   await prisma.$transaction([
     prisma.companySubscription.update({
       where: { id: sub.id },
@@ -337,6 +344,8 @@ export async function onInvoiceOverdue(invoiceId: string, now: Date = new Date()
 
   const state = billingState(toBillingInput(sub), todayInSaoPaulo(now), graceDays())
   if (!state.blockDate) return
+  // Já bloqueada, ou data de bloqueio no passado (liberação temporária ativa): "será bloqueado em" não faria sentido
+  if (state.blocked || state.blockDate <= todayInSaoPaulo(now)) return
 
   await sendBillingEmail(sub.company, invoice, state.blockDate, overdueEmail)
   await prisma.subscriptionInvoice.update({ where: { id: invoice.id }, data: { overdueEmailSentAt: new Date() } })

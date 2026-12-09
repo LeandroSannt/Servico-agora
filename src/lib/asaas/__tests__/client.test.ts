@@ -74,3 +74,20 @@ describe('cliente do Asaas', () => {
     expect(fetchMock.mock.calls[0][1].method).toBe('GET')
   })
 })
+
+describe('timeout do cliente do Asaas', () => {
+  it('manda um AbortSignal na requisição', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await createAsaasClient('k', 'sandbox').cancelSubscription('sub_1')
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it.each(['TimeoutError', 'AbortError'])('%s vira AsaasError status 0, sem a chave na mensagem', async (name) => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('The operation was aborted', name)))
+    const err = await createAsaasClient('chave-secreta', 'sandbox').cancelSubscription('sub_1').catch((e) => e)
+    expect(err).toMatchObject({ name: 'AsaasError', status: 0 })
+    expect(err.message).toMatch(/demorou/)
+    expect(err.message).not.toContain('chave-secreta')
+  })
+})

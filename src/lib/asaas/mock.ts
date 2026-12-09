@@ -41,7 +41,7 @@ export function mockAsaasClient(): AsaasClient {
       log('listCustomerSubscriptions', { customerId })
       return Array.from(subscriptions.entries())
         .filter(([, s]) => s.customer === customerId)
-        .map(([id, s]) => ({ id, status: 'ACTIVE', value: s.value, nextDueDate: s.nextDueDate }))
+        .map(([id, s]) => ({ id, status: 'ACTIVE', deleted: false, value: s.value, nextDueDate: s.nextDueDate }))
     },
     async listSubscriptionPayments(id) {
       log('listSubscriptionPayments', { id })
