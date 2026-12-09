@@ -6,10 +6,18 @@ import { Button, Input, Badge, EmptyState, Modal, Select } from '@/components/ui
 import { Card, CardContent } from '@/components/ui/Card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
 import CompanyForm from '@/components/forms/CompanyForm'
-import { useCompanies, useDeleteCompany, type CompanyBilling } from '@/hooks/api'
+import {
+  useCompanies,
+  useDeleteCompany,
+  useToggleCompanyGateway,
+  useGatewayWebhookAction,
+  type CompanyBilling,
+  type CompanyGateway,
+} from '@/hooks/api'
 import { formatCNPJ, formatPhone } from '@/lib/utils'
 import SubscriptionDetailModal, { SituationBadge, valueText } from '@/components/billing/SubscriptionDetailModal'
 import { SITUATION_LABELS } from '@/lib/billing/labels'
+import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
 
 const BILLING_STATUS_OPTIONS = [
   { value: '', label: 'Todas as assinaturas' },
@@ -24,6 +32,47 @@ function BillingCell({ billing }: { billing?: CompanyBilling }) {
       <SituationBadge situation={billing.situation} />
       {billing.monthlyValue !== null && <p className="text-xs text-gray-700">{valueText(billing)}</p>}
       {billing.overdueDays > 0 && <p className="text-xs text-red-700">{billing.overdueDays} dia(s) de atraso</p>}
+    </div>
+  )
+}
+
+// Pagamento da OS pelo gateway: situação + interruptor de liberação (só o super admin liga/desliga)
+function GatewayCell({ companyId, gateway }: { companyId: string; gateway?: CompanyGateway }) {
+  const toggle = useToggleCompanyGateway()
+  const reactivate = useGatewayWebhookAction(companyId)
+  if (!gateway) return <span className="text-gray-500">-</span>
+  const on = gateway.status !== 'DESLIGADO'
+  const broken = gateway.webhookState === 'PAUSADO' || gateway.webhookState === 'REMOVIDO'
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={on ? 'Desligar o pagamento pelo gateway' : 'Liberar o pagamento pelo gateway'}
+          disabled={toggle.isPending}
+          onClick={() => toggle.mutate({ companyId, enabled: !on })}
+          className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-gray-300'}`}
+        >
+          <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${on ? 'translate-x-4' : 'translate-x-0.5'}`} />
+        </button>
+        <span className="text-xs text-gray-700">{GATEWAY_STATUS_LABELS[gateway.status]}</span>
+      </div>
+      {toggle.isError && <p className="text-xs text-red-700">Não foi possível alterar</p>}
+      {broken && gateway.webhookState && (
+        <p className="text-xs text-red-700">
+          {WEBHOOK_STATE_LABELS[gateway.webhookState]}{' '}
+          <button
+            type="button"
+            className="font-medium underline disabled:opacity-50"
+            disabled={reactivate.isPending}
+            onClick={() => reactivate.mutate('reactivate')}
+          >
+            Reativar
+          </button>
+        </p>
+      )}
     </div>
   )
 }
@@ -48,6 +97,7 @@ interface Company {
     users: number
   }
   billing?: CompanyBilling
+  gateway?: CompanyGateway
 }
 
 // Logo da empresa na lista; se a imagem falhar, volta para a inicial
@@ -192,6 +242,11 @@ export default function CompaniesPage() {
         </span>
       </button>
 
+      <div className="rounded-lg border border-gray-200 px-3 py-2">
+        <p className="mb-1 text-xs text-gray-500">Pagamento da OS</p>
+        <GatewayCell companyId={company.id} gateway={company.gateway} />
+      </div>
+
       <div className="flex items-center justify-between pt-2 border-t">
         <div className="flex items-center gap-3 text-sm">
           <span className="text-gray-900 font-medium">{company._count?.stores || 0}</span>
@@ -290,6 +345,7 @@ export default function CompaniesPage() {
                     <TableHead>Lojas</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Assinatura</TableHead>
+                    <TableHead>Pagamento da OS</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -338,6 +394,9 @@ export default function CompaniesPage() {
                               : 'Gerenciar'}
                           </span>
                         </button>
+                      </TableCell>
+                      <TableCell>
+                        <GatewayCell companyId={company.id} gateway={company.gateway} />
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-2">

@@ -5,6 +5,7 @@ import { requireRoles } from '@/lib/auth-utils'
 import { InvalidLogoError } from '@/lib/company-logo'
 import { logoUpdateData, toPublicCompany } from '@/lib/company-logo-data'
 import { graceDays, todayInSaoPaulo } from '@/lib/billing/dates'
+import { gatewayStatus, type WebhookState } from '@/lib/payments/gateway'
 import { companyBilling, companyBillingInclude, isBillingSituation } from '@/lib/billing/company-billing'
 
 // GET /api/companies - Listar empresas
@@ -47,13 +48,18 @@ export async function GET(request: NextRequest) {
     }
 
     if (isSuperAdmin) {
-      const include = { _count: { select: { stores: true, users: true } }, ...companyBillingInclude }
+      const include = { _count: { select: { stores: true, users: true } }, ...companyBillingInclude, paymentGateway: true }
       const today = todayInSaoPaulo(new Date())
       const grace = graceDays()
-      const toRow = <C extends Parameters<typeof companyBilling>[0] & Parameters<typeof toPublicCompany>[0] & { subscription: Parameters<typeof companyBilling>[1] }>(c: C) => {
+      const toRow = <C extends Parameters<typeof companyBilling>[0] & Parameters<typeof toPublicCompany>[0] & { subscription: Parameters<typeof companyBilling>[1]; paymentGateway: Parameters<typeof gatewayStatus>[0] & { webhookState: string | null } | null }>(c: C) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { subscription, ...company } = c
-        return { ...toPublicCompany(company), billing: companyBilling(c, c.subscription, today, grace) }
+        const { subscription, paymentGateway, ...company } = c
+        return {
+          ...toPublicCompany(company),
+          billing: companyBilling(c, c.subscription, today, grace),
+          // Estado gravado, sem chamar o Asaas (nada da chave sai daqui)
+          gateway: { status: gatewayStatus(paymentGateway), webhookState: (paymentGateway?.webhookState as WebhookState | null) ?? null },
+        }
       }
 
       // A situação é calculada em memória: com filtro, filtra e pagina depois do cálculo

@@ -5,20 +5,11 @@ import { createAsaasClient } from '@/lib/asaas/client'
 import type { AsaasClient } from '@/lib/asaas/client'
 import { mockAsaasClient } from '@/lib/asaas/mock'
 
-export type GatewayStatus = 'DESLIGADO' | 'AGUARDANDO_CHAVE' | 'ATIVO'
-export type WebhookState = 'OK' | 'PAUSADO' | 'REMOVIDO'
+import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
+import type { GatewayStatus, WebhookState } from '@/lib/payments/labels'
 
-export const GATEWAY_STATUS_LABELS: Record<GatewayStatus, string> = {
-  DESLIGADO: 'Desligado',
-  AGUARDANDO_CHAVE: 'Liberado, aguardando a chave',
-  ATIVO: 'Ativo',
-}
-
-export const WEBHOOK_STATE_LABELS: Record<WebhookState, string> = {
-  OK: 'Webhook funcionando',
-  PAUSADO: 'Webhook pausado no Asaas',
-  REMOVIDO: 'Webhook removido no Asaas',
-}
+export { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS }
+export type { GatewayStatus, WebhookState }
 
 export type GatewayView = {
   status: GatewayStatus
@@ -94,6 +85,10 @@ function clientFor(apiKey: string): AsaasClient {
 
 function loadConfig(companyId: string) {
   return prisma.paymentGatewayConfig.findUnique({ where: { companyId } })
+}
+
+export async function loadGatewayView(companyId: string): Promise<GatewayView> {
+  return toView(await loadConfig(companyId))
 }
 
 export async function setGatewayEnabled(companyId: string, enabled: boolean): Promise<GatewayStatus> {

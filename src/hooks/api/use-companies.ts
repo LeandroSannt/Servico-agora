@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import type { CompanyFormData } from '@/lib/validations'
+import type { GatewayStatus, WebhookState } from '@/lib/payments/labels'
 
 interface Company {
   id: string
@@ -24,6 +25,13 @@ interface Company {
   }
   /** SÃ³ para o super admin: situaÃ§Ã£o da assinatura da empresa */
   billing?: CompanyBilling
+  /** Só para o super admin: situação do pagamento da OS pelo gateway */
+  gateway?: CompanyGateway
+}
+
+export interface CompanyGateway {
+  status: GatewayStatus
+  webhookState: WebhookState | null
 }
 
 export interface CompanyBilling {
