@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'crypto'
 
 // Formato armazenado: v1:<iv b64>:<tag b64>:<dados b64> (AES-256-GCM)
 const VERSION = 'v1'
+const TAG_LENGTH = 16
 
 function getKey(): Buffer {
   const raw = process.env.SECRETS_ENCRYPTION_KEY ?? ''
@@ -27,8 +28,11 @@ export function decryptSecret(stored: string): string {
   if (version !== VERSION || !iv || !tag || data === undefined) {
     throw new Error('Segredo cifrado em formato inválido')
   }
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'))
-  decipher.setAuthTag(Buffer.from(tag, 'base64'))
+  // Tag truncada enfraqueceria a autenticação: só aceita os 16 bytes completos
+  const authTag = Buffer.from(tag, 'base64')
+  if (authTag.length !== TAG_LENGTH) throw new Error('Segredo cifrado em formato inválido')
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'), { authTagLength: TAG_LENGTH })
+  decipher.setAuthTag(authTag)
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8')
 }
 

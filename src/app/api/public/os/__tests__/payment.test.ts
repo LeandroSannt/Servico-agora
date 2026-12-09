@@ -18,8 +18,12 @@ import { ChargeError } from '@/lib/payments/order-charge'
 
 const TOKEN = 'a'.repeat(32)
 const ctx = (token: string) => ({ params: Promise.resolve({ token }) })
-const post = (body: unknown) =>
-  new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+const post = (body: unknown, ip = '10.0.0.1') =>
+  new NextRequest('http://localhost/x', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': `${ip}, 172.16.0.1` },
+  })
 const get = () => new NextRequest('http://localhost/x')
 
 beforeEach(() => {
@@ -75,5 +79,17 @@ describe('/api/public/os/[token]/payment', () => {
     const res = await POST(post({ method: 'PIX' }), ctx(TOKEN))
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'Erro ao processar pagamento' })
+  })
+
+  it('POST passa de 10 tentativas em 10 minutos do mesmo IP no mesmo link: 429', async () => {
+    mocks.create.mockResolvedValue({})
+    for (let i = 0; i < 10; i++) expect((await POST(post({ method: 'PIX' }, '10.9.9.9'), ctx(TOKEN))).status).toBe(200)
+    const res = await POST(post({ method: 'PIX' }, '10.9.9.9'), ctx(TOKEN))
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual({ error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' })
+    expect(mocks.create).toHaveBeenCalledTimes(10)
+    // Outro IP ou outro link não são afetados
+    expect((await POST(post({ method: 'PIX' }, '10.9.9.8'), ctx(TOKEN))).status).toBe(200)
+    expect((await POST(post({ method: 'PIX' }, '10.9.9.9'), ctx('b'.repeat(32)))).status).toBe(200)
   })
 })

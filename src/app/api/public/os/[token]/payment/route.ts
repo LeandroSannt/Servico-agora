@@ -4,8 +4,12 @@ import { isPublicTokenShape } from '@/lib/orders/public-link'
 import { paymentBlockState, createOrderCharge } from '@/lib/payments/order-charge'
 import { createOrderChargeSchema } from '@/lib/validations/order-payment'
 import { paymentErrorResponse } from '@/lib/payments/http'
+import { createRateLimiter } from '@/lib/strava/client-signup'
 
 type Ctx = { params: Promise<{ token: string }> }
+
+// Link público sem login: segura quem fica gerando cobrança no Asaas sem parar
+const allowCharge = createRateLimiter(10, 10 * 60 * 1000)
 
 const notFound = () => NextResponse.json({ error: 'Ordem de serviço não encontrada' }, { status: 404 })
 
@@ -36,7 +40,12 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
 // POST — o cliente gera a cobrança pelo link
 export async function POST(request: NextRequest, { params }: Ctx) {
   try {
-    const orderId = await orderIdFor((await params).token)
+    const token = (await params).token
+    const origin = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local'
+    if (!allowCharge(`${token}:${origin}`)) {
+      return NextResponse.json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' }, { status: 429 })
+    }
+    const orderId = await orderIdFor(token)
     if (!orderId) return notFound()
     const input = createOrderChargeSchema.parse(await request.json())
     await createOrderCharge(orderId, input)
