@@ -8,6 +8,7 @@ import {
   formatBRL,
   invoiceStatusLabel,
   invoiceToShare,
+  maskMoneyInput,
   parseMoneyInput,
   situationBadgeClass,
   situationLabel,
@@ -109,5 +110,23 @@ describe('apiErrorMessage', () => {
 
   it('sem resposta devolve mensagem genérica', () => {
     expect(apiErrorMessage(new Error('Network'))).toContain('Tente novamente')
+  })
+})
+
+describe('maskMoneyInput', () => {
+  it('preenche da direita como centavos', () => {
+    expect(maskMoneyInput('5')).toBe('R$ 0,05')
+    expect(maskMoneyInput('26990')).toBe('R$ 269,90')
+    expect(maskMoneyInput('123456')).toBe('R$ 1.234,56')
+  })
+  it('ignora o que não é dígito e zeros à esquerda; vazio fica vazio', () => {
+    expect(maskMoneyInput('R$ 0,059')).toBe('R$ 0,59')
+    expect(maskMoneyInput('R$ 1.234,5')).toBe('R$ 123,45') // apagou um dígito
+    expect(maskMoneyInput('abc')).toBe('')
+    expect(maskMoneyInput('R$ 0,0')).toBe('')
+  })
+  it('o valor mascarado volta a número com parseMoneyInput', () => {
+    expect(parseMoneyInput(maskMoneyInput('123456'))).toBe(1234.56)
+    expect(parseMoneyInput(maskMoneyInput('5'))).toBe(0.05)
   })
 })

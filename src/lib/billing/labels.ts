@@ -100,6 +100,18 @@ export function formatBRL(value: number): string {
 }
 
 /** Converte o texto digitado ("1.234,56", "99,9" ou "99.90") em número; NaN se não for número. */
+/**
+ * Máscara de reais enquanto digita: os dígitos entram pela direita, como centavos.
+ * "5" → "R$ 0,05"; "26990" → "R$ 269,90"; "123456" → "R$ 1.234,56"; sem dígitos → "".
+ */
+export function maskMoneyInput(text: string): string {
+  const digits = text.replace(/\D/g, '').replace(/^0+/, '').slice(0, 11)
+  if (!digits) return ''
+  const padded = digits.padStart(3, '0')
+  const reais = padded.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `R$ ${reais},${padded.slice(-2)}`
+}
+
 export function parseMoneyInput(text: string): number {
   const t = text.trim().replace(/^R\$\s*/, '')
   if (!t) return NaN

@@ -25,6 +25,7 @@ import {
   invoiceBadgeClass,
   invoiceStatusLabel,
   invoiceToShare,
+  maskMoneyInput,
   parseMoneyInput,
   situationBadgeClass,
   situationLabel,
@@ -278,11 +279,11 @@ export default function SubscriptionDetailModal({ companyId, onClose }: { compan
               <h3 className="text-sm font-semibold text-gray-900">Assinatura</h3>
               <div className="flex items-end gap-2">
                 <Input
-                  label="Alterar valor (R$)"
-                  inputMode="decimal"
-                  placeholder="0,00"
+                  label="Alterar valor"
+                  inputMode="numeric"
+                  placeholder="R$ 0,00"
                   value={newValue}
-                  onChange={(e) => setNewValue(e.target.value)}
+                  onChange={(e) => setNewValue(maskMoneyInput(e.target.value))}
                   disabled={busy}
                 />
                 <Button
@@ -325,11 +326,11 @@ export default function SubscriptionDetailModal({ companyId, onClose }: { compan
                   disabled={busy}
                 />
                 <Input
-                  label="Valor de cada cobrança (R$)"
-                  inputMode="decimal"
-                  placeholder="0,00"
+                  label="Valor de cada cobrança"
+                  inputMode="numeric"
+                  placeholder="R$ 0,00"
                   value={monthlyValue}
-                  onChange={(e) => setMonthlyValue(e.target.value)}
+                  onChange={(e) => setMonthlyValue(maskMoneyInput(e.target.value))}
                   disabled={busy}
                 />
                 <Input
