@@ -56,7 +56,7 @@ export default function PackageForm({ pkg, onSuccess, onCancel }: PackageFormPro
   const quantity = Number(watch('quantity')) || 0
   const price = Number(watch('price')) || 0
 
-  const { data: servicesData } = useServices({ storeId, limit: 100 })
+  const { data: servicesData } = useServices({ forStoreId: storeId, limit: 100 })
   const services = (servicesData?.data || []).filter((s) => s.isActive || s.id === serviceId)
   const service = services.find((s) => s.id === serviceId)
   const servicePrice = Number(service?.price ?? pkg?.service.price ?? 0)

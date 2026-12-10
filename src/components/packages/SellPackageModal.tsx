@@ -30,7 +30,7 @@ function SellPackageContent({ client, onClose }: { client: SellClient; onClose: 
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const { data, isLoading, isError, refetch } = usePackages({ storeId: client.storeId, sellable: true })
+  const { data, isLoading, isError, refetch } = usePackages({ forStoreId: client.storeId, sellable: true })
   const packages = data?.data || []
   const validId = packages.some((p) => p.id === packageId) ? packageId : ''
   const selected = packages.find((p) => p.id === validId)

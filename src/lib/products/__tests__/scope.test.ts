@@ -12,9 +12,9 @@ describe('productScopeWhere', () => {
       storeId: 's2',
     })
   })
-  it('MANAGER e EMPLOYEE limitados à própria loja', () => {
+  it('MANAGER e EMPLOYEE veem o catálogo de todas as lojas da empresa', () => {
     for (const role of ['MANAGER', 'EMPLOYEE'] as const) {
-      expect(productScopeWhere({ role, companyId: 'c1', storeId: 's1' }, 'outra')).toEqual({ storeId: 's1' })
+      expect(productScopeWhere({ role, companyId: 'c1', storeId: 's1' }, 'outra')).toEqual({ store: { companyId: 'c1' } })
     }
   })
 })

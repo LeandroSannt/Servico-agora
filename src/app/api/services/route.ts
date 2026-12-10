@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { companyOfStore } from '@/lib/store-company'
 import { serviceSchema } from '@/lib/validations'
 import { requireAuth } from '@/lib/auth-utils'
 import { storeScopeWhere } from '@/lib/store-scope'
@@ -17,7 +18,9 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '50')
 
     // Escopo por perfil; a loja pedida só vale para quem vê mais de uma loja
-    const where: Record<string, unknown> = storeScopeWhere(user!, storeId)
+    // forStoreId: cadastros compartilhados da empresa da loja em uso (OS, pacote)
+    const forCompanyId = await companyOfStore(searchParams.get('forStoreId'))
+    const where: Record<string, unknown> = storeScopeWhere(user!, storeId, forCompanyId)
 
     if (search) {
       where.OR = [

@@ -336,7 +336,11 @@ export async function PUT(
         items: validatedData.services,
       })
       await tx.orderProduct.deleteMany({ where: { orderId: id } })
-      const resolved = await resolveOrderProducts(tx, existingOrder.storeId, validatedData.products)
+      const resolved = await resolveOrderProducts(
+        tx,
+        { storeId: existingOrder.storeId, companyId: existingOrder.store.companyId },
+        validatedData.products
+      )
       for (const p of resolved) {
         await tx.orderProduct.create({
           data: { orderId: id, name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, productId: p.productId },

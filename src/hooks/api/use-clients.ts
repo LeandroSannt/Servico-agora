@@ -37,19 +37,21 @@ interface ClientsResponse {
 interface UseClientsParams {
   search?: string
   storeId?: string
+  /** Loja em uso (OS, pacote): lista os cadastros compartilhados da empresa dela */
+  forStoreId?: string
   page?: number
   limit?: number
 }
 
 export function useClients(params: UseClientsParams = {}) {
-  const { search = '', storeId, page = 1, limit = 10 } = params
+  const { search = '', storeId, forStoreId, page = 1, limit = 10 } = params
 
   return useQuery<ClientsResponse>({
-    queryKey: ['clients', { search, storeId, page, limit }],
+    queryKey: ['clients', { search, storeId, forStoreId, page, limit }],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data } = await axios.get('/api/clients', {
-        params: { search, storeId, page, limit },
+        params: { search, storeId, forStoreId, page, limit },
       })
       return data
     },

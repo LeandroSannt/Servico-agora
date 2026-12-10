@@ -27,19 +27,21 @@ interface ServicesResponse {
 interface UseServicesParams {
   search?: string
   storeId?: string
+  /** Loja em uso (OS, pacote): lista os cadastros compartilhados da empresa dela */
+  forStoreId?: string
   page?: number
   limit?: number
 }
 
 export function useServices(params: UseServicesParams = {}) {
-  const { search = '', storeId, page = 1, limit = 50 } = params
+  const { search = '', storeId, forStoreId, page = 1, limit = 50 } = params
 
   return useQuery<ServicesResponse>({
-    queryKey: ['services', { search, storeId, page, limit }],
+    queryKey: ['services', { search, storeId, forStoreId, page, limit }],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data } = await axios.get('/api/services', {
-        params: { search, storeId, page, limit },
+        params: { search, storeId, forStoreId, page, limit },
       })
       return data
     },

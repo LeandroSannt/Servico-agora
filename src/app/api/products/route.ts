@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { companyOfStore } from '@/lib/store-company'
 import { productSchema } from '@/lib/validations'
 import { requireAuth } from '@/lib/auth-utils'
 import { productScopeWhere } from '@/lib/products/scope'
@@ -16,7 +17,9 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '50')
 
-    const where: Record<string, unknown> = productScopeWhere(user!, storeId)
+    // forStoreId: cadastros compartilhados da empresa da loja em uso (OS, pacote)
+    const forCompanyId = await companyOfStore(searchParams.get('forStoreId'))
+    const where: Record<string, unknown> = productScopeWhere(user!, storeId, forCompanyId)
 
     if (['1', 'true'].includes(searchParams.get('active') ?? '')) where.isActive = true
 

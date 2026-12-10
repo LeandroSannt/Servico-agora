@@ -17,19 +17,24 @@ describe('storeScopeWhere', () => {
     })
   })
 
-  it('MANAGER e EMPLOYEE ficam na própria loja, ignorando a loja pedida', () => {
+  it('MANAGER e EMPLOYEE veem os cadastros de todas as lojas da empresa, ignorando a loja pedida', () => {
     for (const role of ['MANAGER', 'EMPLOYEE'] as const) {
-      expect(storeScopeWhere({ ...user, role })).toEqual({ storeId: 'st1' })
-      expect(storeScopeWhere({ ...user, role }, 'st9')).toEqual({ storeId: 'st1' })
+      expect(storeScopeWhere({ ...user, role })).toEqual({ store: { companyId: 'co1' } })
+      expect(storeScopeWhere({ ...user, role }, 'st9')).toEqual({ store: { companyId: 'co1' } })
     }
   })
 
+  it('a empresa da loja em uso restringe, mas nunca amplia', () => {
+    expect(storeScopeWhere({ ...user, role: 'SUPER_ADMIN' }, null, 'co7')).toEqual({ store: { companyId: 'co7' } })
+    expect(storeScopeWhere({ ...user, role: 'EMPLOYEE' }, null, 'co1')).toEqual({ store: { companyId: 'co1' } })
+    expect(storeScopeWhere({ ...user, role: 'COMPANY_ADMIN' }, null, 'co7')).toEqual({ store: { companyId: '__none__' } })
+  })
+
   it('sem empresa ou loja vinculada não enxerga nada (nunca tudo)', () => {
-    expect(storeScopeWhere({ role: 'COMPANY_ADMIN', companyId: null, storeId: null })).toEqual({
-      store: { companyId: '__none__' },
-    })
+    expect(storeScopeWhere({ role: 'COMPANY_ADMIN', companyId: null, storeId: null })).toEqual({ storeId: '__none__' })
     for (const role of ['MANAGER', 'EMPLOYEE'] as const) {
-      expect(storeScopeWhere({ role, companyId: 'co1', storeId: null })).toEqual({ storeId: '__none__' })
+      expect(storeScopeWhere({ role, companyId: null, storeId: null })).toEqual({ storeId: '__none__' })
+      expect(storeScopeWhere({ role, companyId: null, storeId: 'st1' })).toEqual({ storeId: 'st1' })
     }
   })
 })

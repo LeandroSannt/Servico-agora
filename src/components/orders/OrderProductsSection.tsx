@@ -27,7 +27,7 @@ interface Props {
 /** Produtos da OS: do catálogo da loja ou avulsos. O total é calculado pelo OrderForm. */
 export default function OrderProductsSection({ control, register, errors, storeId, watch, setValue, showValues = true }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'products' })
-  const { data: catalogData, isLoading: catalogLoading } = useProducts({ storeId: storeId || undefined, active: true, limit: 100 })
+  const { data: catalogData, isLoading: catalogLoading } = useProducts({ forStoreId: storeId || undefined, active: true, limit: 100 })
   const catalog = storeId ? catalogData?.data ?? [] : []
   const watched = watch('products')
 

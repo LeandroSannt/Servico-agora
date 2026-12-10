@@ -222,10 +222,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // O saldo de pacote é da loja: um cliente de outra loja não pode ter OS (nem consumir pacote) aqui
-    if (client.storeId !== validatedData.storeId) {
+    // Clientes são compartilhados pelas lojas da empresa: o de outra empresa não pode ter OS aqui
+    const clientStore = await prisma.store.findUnique({ where: { id: client.storeId }, select: { companyId: true } })
+    if (clientStore?.companyId !== store.companyId) {
       return NextResponse.json(
-        { error: 'Cliente não pertence à loja' },
+        { error: 'Cliente não pertence à empresa da loja' },
         { status: 400 }
       )
     }
@@ -269,7 +270,7 @@ export async function POST(request: NextRequest) {
         clientId: validatedData.clientId,
         items: validatedData.services,
       })
-      const resolved = await resolveOrderProducts(tx, validatedData.storeId, validatedData.products)
+      const resolved = await resolveOrderProducts(tx, { storeId: store.id, companyId: store.companyId }, validatedData.products)
       for (const p of resolved) {
         // Um a um: a ordem de exibição é createdAt+id, como nos itens de serviço
         await tx.orderProduct.create({
