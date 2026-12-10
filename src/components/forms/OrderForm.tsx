@@ -28,7 +28,12 @@ import {
   computeEffectiveUse,
   availableBefore,
   syncUseWithQuantity,
+  applyPackageSales,
+  saleQuantityForOrder,
 } from '@/lib/packages/form-balance'
+import { canSellPackages } from '@/lib/packages/sellers'
+import OrderPackageSalesSection, { type OrderPackageSale } from '@/components/orders/OrderPackageSalesSection'
+import type { ServicePackage } from '@/hooks/api'
 import { toDateInputValue } from '@/lib/order-date'
 import { applyDiscount, discountAmount, formatDiscountPercent, normalizeDiscount } from '@/lib/orders/pricing'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -64,6 +69,8 @@ interface OrderFormProps {
       quantity: number
       unitPrice: number | string
       productId?: string | null
+      // Linha cobrada de pacote vendido nesta OS (aparece na seção de pacotes, não em produtos)
+      clientPackageId?: string | null
       equipments?: { equipment: { id: string; name: string; isActive: boolean } }[]
     }[]
   } | null
@@ -139,7 +146,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
       services: order?.services
         ? regroupOrderItems(order.services, catalogPriceFromItems(order.services))
         : [emptyServiceItem],
-      products: (order?.products ?? []).map((p) => ({
+      products: (order?.products ?? []).filter((p) => !p.clientPackageId).map((p) => ({
         name: p.name,
         quantity: p.quantity,
         unitPrice: Number(p.unitPrice),
@@ -185,10 +192,47 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   // Sem os saldos carregados, o uso efetivo seria 0 e salvar recriaria itens cobertos como cobrados
   const balancesReady = !clientId || !!clientPackages
 
-  // Saldo por serviço; na edição, os consumos da própria OS voltam a contar como disponíveis
+  // Pacotes vendidos nesta OS: gravados (linhas de produto com clientPackageId) e novos (locais)
+  const canSell = canSellPackages(session?.user?.role ?? '')
+  const savedSales = useMemo(
+    () =>
+      (order?.products ?? [])
+        .filter((p): p is typeof p & { clientPackageId: string } => !!p.clientPackageId)
+        .map((p) => {
+          const pkg = clientPackages?.packages.find((cp) => cp.id === p.clientPackageId)
+          return {
+            id: p.clientPackageId,
+            name: pkg?.name ?? p.name.replace(/^Pacote: /, ''),
+            price: Number(p.unitPrice),
+            quantity: pkg?.quantity ?? 0,
+            serviceId: pkg?.serviceId ?? '',
+            serviceName: pkg?.serviceName ?? '',
+            // O que o pacote ainda oferece a esta OS (sai do saldo se a venda for desfeita)
+            offered: pkg && order ? saleQuantityForOrder(pkg, order.id) : 0,
+          }
+        }),
+    [order, clientPackages]
+  )
+  const [removedSaleIds, setRemovedSaleIds] = useState<string[]>([])
+  const [newSales, setNewSales] = useState<
+    { key: string; storeId: string; packageId: string; name: string; price: number; quantity: number; serviceId: string; serviceName: string }[]
+  >([])
+  const keptSales = savedSales.filter((s) => !removedSaleIds.includes(s.id))
+  // Pacotes são da loja: trocar a loja na criação descarta as vendas novas de outra loja
+  const activeNewSales = newSales.filter((s) => s.storeId === storeId)
+  const salesTotal = [...keptSales, ...activeNewSales].reduce((sum, s) => sum + s.price, 0)
+
+  // Saldo por serviço; na edição, os consumos da própria OS voltam a contar como disponíveis.
+  // Vendas novas somam o pacote inteiro; vendas desfeitas tiram o que ofereciam.
   const balanceByService = useMemo(
-    () => buildBalanceByService(clientPackages?.balances, clientPackages?.packages, order?.id),
-    [clientPackages, order?.id]
+    () =>
+      applyPackageSales(
+        buildBalanceByService(clientPackages?.balances, clientPackages?.packages, order?.id),
+        activeNewSales,
+        savedSales.filter((s) => removedSaleIds.includes(s.id)).map((s) => ({ serviceId: s.serviceId, quantity: s.offered }))
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clientPackages, order?.id, savedSales, removedSaleIds, JSON.stringify(activeNewSales)]
   )
 
   // Uso efetivo por item. Sem useMemo de propósito: watch('services') devolve o mesmo array
@@ -421,6 +465,61 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
     })
   }
 
+  /** Vende o pacote na OS; com "Já usar 1", a linha do serviço do pacote passa a usar 1 do saldo. */
+  const addPackageSale = (pkg: ServicePackage, useNow: boolean) => {
+    setNewSales((prev) => [
+      ...prev,
+      {
+        key: `new-${Date.now()}-${prev.length}`,
+        storeId,
+        packageId: pkg.id,
+        name: pkg.name,
+        price: pkg.price,
+        quantity: pkg.quantity,
+        serviceId: pkg.serviceId,
+        serviceName: pkg.service.name,
+      },
+    ])
+    if (!useNow) return
+    const items = getValues('services') ?? []
+    const existing = items.findIndex((s) => s.serviceId === pkg.serviceId)
+    if (existing >= 0) {
+      const key = fields[existing]?.id
+      if (key) toggledLineKeys.current.add(key)
+      if ((Number(items[existing].usePackageQuantity) || 0) < 1) setValue(`services.${existing}.usePackageQuantity`, 1)
+      return
+    }
+    const newItem = {
+      ...emptyServiceItem,
+      serviceId: pkg.serviceId,
+      serviceName: pkg.service.name,
+      price: Number(pkg.service.price),
+      usePackageQuantity: 1,
+    }
+    linkedServiceNames.current.set(pkg.serviceId, pkg.service.name)
+    // Reaproveita a primeira linha ainda vazia em vez de deixar um "Serviço #1" em branco
+    const emptyIndex = items.findIndex((s, i) => !s.serviceId && !s.serviceName && showNewService !== i)
+    if (emptyIndex >= 0) {
+      const key = fields[emptyIndex]?.id
+      if (key) toggledLineKeys.current.add(key)
+      ;(Object.keys(newItem) as (keyof typeof newItem)[]).forEach((k) =>
+        setValue(`services.${emptyIndex}.${k}`, newItem[k] as never, { shouldDirty: true })
+      )
+      return
+    }
+    append(newItem)
+  }
+
+  const removePackageSale = (key: string) => {
+    if (savedSales.some((s) => s.id === key)) setRemovedSaleIds((prev) => [...prev, key])
+    else setNewSales((prev) => prev.filter((s) => s.key !== key))
+  }
+
+  const saleRows: OrderPackageSale[] = [
+    ...keptSales.map((s) => ({ key: s.id, name: s.name, price: s.price, quantity: s.quantity, serviceName: s.serviceName, isNew: false })),
+    ...activeNewSales.map((s) => ({ key: s.key, name: s.name, price: s.price, quantity: s.quantity, serviceName: s.serviceName, isNew: true })),
+  ]
+
   const servicesTotal = () =>
     watchedServices?.reduce((sum, s, i) => {
       if (s.notCharged) return sum
@@ -431,7 +530,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
   const productsTotal = () =>
     (watchedProducts ?? []).reduce((sum, p) => sum + (Math.round((Number(p.unitPrice) || 0) * 100) / 100) * (Number(p.quantity) || 0), 0)
 
-  const subtotal = servicesTotal() + productsTotal()
+  const subtotal = servicesTotal() + productsTotal() + salesTotal
   const discountPct = normalizeDiscount(watch('discountPercent'))
 
   const formatCurrency = (value: number) => {
@@ -482,6 +581,10 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           saveToCatalog: p.productId ? undefined : p.saveToCatalog === true,
           equipmentIds: p.equipmentIds ?? [],
         })),
+        // Só quem vende pacote envia: sem o campo a API mantém as vendas gravadas
+        packageSales: canSell
+          ? { keepIds: keptSales.map((s) => s.id), addPackageIds: activeNewSales.map((s) => s.packageId) }
+          : undefined,
       }
 
       if (order) {
@@ -957,19 +1060,36 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
         )}
       />
 
+      <OrderPackageSalesSection
+        storeId={storeId}
+        sales={saleRows}
+        canSell={canSell}
+        showValues={showValues}
+        onAdd={addPackageSale}
+        onRemove={removePackageSale}
+      />
+
       {/* Total (oculto para o Funcionário) */}
       {showValues && (
       <div className="border-t pt-4 space-y-1">
-        {(watchedProducts?.length ?? 0) > 0 && (
+        {((watchedProducts?.length ?? 0) > 0 || saleRows.length > 0) && (
           <>
             <div className="flex justify-between text-sm text-gray-700">
               <span>Serviços</span>
               <span>{formatCurrency(servicesTotal())}</span>
             </div>
-            <div className="flex justify-between text-sm text-gray-700">
-              <span>Produtos</span>
-              <span>{formatCurrency(productsTotal())}</span>
-            </div>
+            {(watchedProducts?.length ?? 0) > 0 && (
+              <div className="flex justify-between text-sm text-gray-700">
+                <span>Produtos</span>
+                <span>{formatCurrency(productsTotal())}</span>
+              </div>
+            )}
+            {saleRows.length > 0 && (
+              <div className="flex justify-between text-sm text-gray-700">
+                <span>Pacotes</span>
+                <span>{formatCurrency(salesTotal)}</span>
+              </div>
+            )}
           </>
         )}
         <div className="flex items-center justify-between gap-3 text-sm text-gray-700">

@@ -34,7 +34,7 @@ describe('serviceOrderSchema: serviços e produtos', () => {
   it('rejeita OS sem serviço e sem produto, com o erro em services', () => {
     const r = serviceOrderSchema.safeParse({ ...base, services: [], products: [] })
     expect(r.success).toBe(false)
-    expect(r.error?.issues[0].message).toBe('Adicione pelo menos um serviço ou produto')
+    expect(r.error?.issues[0].message).toBe('Adicione pelo menos um serviço, produto ou pacote')
     expect(r.error?.issues[0].path).toEqual(['services'])
   })
 

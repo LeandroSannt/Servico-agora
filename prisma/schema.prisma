@@ -241,6 +241,8 @@ model ServiceOrder {
   // Serviços da OS
   services OrderService[]
   packageUsages PackageUsage[]
+  // Pacotes vendidos nesta OS (cada um vira uma linha cobrada em products)
+  packageSales  ClientPackage[]
   products OrderProduct[]
   photos   OrderPhoto[]
   equipmentKms          OrderEquipmentKm[]
@@ -498,6 +500,10 @@ model OrderProduct {
   productId String?  @map("product_id")
   product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
+  // Linha cobrada de um pacote vendido nesta OS (gerada pela API, não vem do formulário)
+  clientPackageId String?        @unique @map("client_package_id")
+  clientPackage   ClientPackage? @relation(fields: [clientPackageId], references: [id], onDelete: Cascade)
+
   // Equipamentos do cliente para os quais o produto foi vendido
   equipments OrderProductEquipment[]
 
@@ -688,10 +694,16 @@ model ClientPackage {
   service   Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   soldById  String?        @map("sold_by_id")
   soldBy    User?          @relation("PackageSeller", fields: [soldById], references: [id], onDelete: SetNull)
+  // OS em que o pacote foi vendido (nulo na venda avulsa pelo detalhe do cliente). O pacote
+  // fica ativo na hora; a cobrança é a linha orderProduct, paga junto com a OS.
+  orderId   String?        @map("order_id")
+  order     ServiceOrder?  @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
-  usages PackageUsage[]
+  usages       PackageUsage[]
+  orderProduct OrderProduct?
 
   @@index([clientId, serviceId, status])
+  @@index([orderId])
   @@map("client_packages")
 }
 

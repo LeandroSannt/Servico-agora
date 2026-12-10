@@ -7,6 +7,14 @@ import { requireAuth } from '@/lib/auth-utils'
 import { companyLogoUrl } from '@/lib/company-logo'
 import { orderDateFromInput } from '@/lib/order-date'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
+import {
+  canSellPackages,
+  loadSellablePackages,
+  createPackageSales,
+  cancelPackageSales,
+  saleLines,
+  packageSaleErrorResponse,
+} from '@/lib/packages/order-sales'
 import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
 import { canSeeValues } from '@/lib/values-visibility'
 import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS } from '@/lib/packages/order-request'
@@ -313,6 +321,27 @@ export async function PUT(
       )
     }
 
+    // Pacotes vendidos nesta OS: sem packageSales no corpo, as vendas gravadas ficam como estão
+    const existingSales = await prisma.clientPackage.findMany({
+      where: { orderId: id, status: 'ACTIVE' },
+      select: { id: true, price: true },
+    })
+    const existingSaleIds = new Set(existingSales.map((s) => s.id))
+    const keepIds = new Set(validatedData.packageSales?.keepIds ?? existingSaleIds)
+    const addPackageIds = validatedData.packageSales?.addPackageIds ?? []
+    if (Array.from(keepIds).some((saleId) => !existingSaleIds.has(saleId))) {
+      return NextResponse.json({ error: 'Pacote vendido não pertence a esta OS' }, { status: 400 })
+    }
+    const removedSaleIds = existingSales.filter((s) => !keepIds.has(s.id)).map((s) => s.id)
+    if ((addPackageIds.length > 0 || removedSaleIds.length > 0) && !canSellPackages(user!.role)) {
+      return NextResponse.json({ error: 'Você não tem permissão para vender ou desfazer pacotes' }, { status: 403 })
+    }
+    const packagesToSell = await loadSellablePackages(existingOrder.storeId, addPackageIds)
+    const salePrices = [
+      ...existingSales.filter((s) => keepIds.has(s.id)).map((s) => Number(s.price)),
+      ...packagesToSell.map((p) => p.price),
+    ]
+
     // Calcular novo total (preserva o snapshot VIP da OS: total zerado)
     // Desconto: ausente (ou enviado pelo Funcionário, que não tem o campo) mantém o gravado
     const discountPercent =
@@ -320,7 +349,7 @@ export async function PUT(
         ? validatedData.discountPercent
         : Number(existingOrder.discountPercent)
     const totalAmount = orderTotalFor(
-      computeOrderTotal(validatedData.services, validatedData.products, discountPercent),
+      computeOrderTotal(validatedData.services, [...validatedData.products, ...saleLines(salePrices)], discountPercent),
       existingOrder.isVipOrder
     )
 
@@ -354,12 +383,22 @@ export async function PUT(
         alreadyLinked: new Set([...linked, ...linkedByProducts].map((l) => l.equipmentId)),
       })
       await tx.orderService.deleteMany({ where: { orderId: id } })
+      // Depois do deleteMany (o consumo desta OS não conta como uso) e antes dos itens (o saldo
+      // lido já não tem o pacote desfeito e já tem o vendido agora)
+      await cancelPackageSales(tx, { orderId: id, ids: removedSaleIds })
+      await createPackageSales(tx, {
+        orderId: id,
+        clientId: existingOrder.clientId,
+        sellerId: user!.id,
+        packages: packagesToSell,
+      })
       await createOrderItemsWithPackages(tx, {
         orderId: id,
         clientId: existingOrder.clientId,
         items: validatedData.services,
       })
-      await tx.orderProduct.deleteMany({ where: { orderId: id } })
+      // As linhas de pacote vendido são da API (não vêm do formulário): ficam
+      await tx.orderProduct.deleteMany({ where: { orderId: id, clientPackageId: null } })
       await createOrderProducts(tx, { orderId: id, storeId: existingOrder.storeId, products: validatedData.products })
       // OS já concluída: as trocas de componente acompanham as linhas de serviço editadas
       if (isDone(existingOrder.status)) await syncOrderMaintenance(tx, id)
@@ -400,7 +439,7 @@ export async function PUT(
     return NextResponse.json(order)
   } catch (error) {
     console.error('Erro ao atualizar ordem:', error)
-    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error)
+    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error) ?? packageSaleErrorResponse(error)
     if (mapped) return mapped
     if (error instanceof ProductAccessError) return NextResponse.json({ error: error.message }, { status: 400 })
     if (error instanceof Error && error.name === 'ZodError') {
@@ -435,12 +474,22 @@ export async function DELETE(
       )
     }
 
-    await prisma.serviceOrder.delete({
-      where: { id },
-    })
+    // Pacote vendido nesta OS: é cancelado junto; se já foi usado em outra OS, a exclusão é recusada
+    await prisma.$transaction(async (tx) => {
+      const sales = await tx.clientPackage.findMany({ where: { orderId: id, status: 'ACTIVE' }, select: { id: true } })
+      await cancelPackageSales(tx, {
+        orderId: id,
+        ids: sales.map((s) => s.id),
+        usedElsewhereMessage: (name) =>
+          `Esta OS vendeu o pacote "${name}", que já foi usado em outra OS. Ela não pode ser excluída.`,
+      })
+      await tx.serviceOrder.delete({ where: { id } })
+    }, ORDER_TRANSACTION_OPTIONS)
 
     return NextResponse.json({ message: 'Ordem de serviço deletada com sucesso' })
   } catch (error) {
+    const mapped = packageSaleErrorResponse(error)
+    if (mapped) return mapped
     console.error('Erro ao deletar ordem:', error)
     return NextResponse.json(
       { error: 'Erro ao deletar ordem de serviço' },

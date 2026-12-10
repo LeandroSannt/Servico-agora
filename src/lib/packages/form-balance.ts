@@ -79,3 +79,31 @@ export function syncUseWithQuantity(currentUse: number, newQuantity: number, ava
   if (currentUse <= 0) return currentUse
   return available > 0 ? Math.min(newQuantity, available) : newQuantity
 }
+
+/**
+ * Saldo por serviço com as vendas de pacote feitas no formulário da OS: pacote vendido agora
+ * soma a quantidade inteira; venda desfeita tira o que ela ainda oferecia a esta OS.
+ */
+export function applyPackageSales(
+  balanceByService: Map<string, number>,
+  added: { serviceId: string; quantity: number }[],
+  removed: { serviceId: string; quantity: number }[]
+): Map<string, number> {
+  const map = new Map(balanceByService)
+  for (const a of added) map.set(a.serviceId, (map.get(a.serviceId) ?? 0) + a.quantity)
+  for (const r of removed) map.set(r.serviceId, Math.max(0, (map.get(r.serviceId) ?? 0) - r.quantity))
+  return map
+}
+
+/**
+ * Quanto um pacote vendido nesta OS oferece a ela: a quantidade menos o usado em outras OS
+ * (o consumo da própria OS volta a contar na edição).
+ */
+export function saleQuantityForOrder(
+  pkg: { quantity: number; status: string; usages: { quantity: number; order: { id: string } }[] },
+  orderId: string
+): number {
+  if (pkg.status !== 'ACTIVE') return 0
+  const usedElsewhere = pkg.usages.reduce((sum, u) => (u.order.id === orderId ? sum : sum + u.quantity), 0)
+  return Math.max(0, pkg.quantity - usedElsewhere)
+}
