@@ -536,10 +536,10 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           />
         )}
 
-        {/* Cliente */}
-        <div>
+        {/* Cliente (min-w-0: nome longo é cortado, não alarga o modal) */}
+        <div className="min-w-0">
           <div className="flex items-end gap-2">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <Controller
                 name="clientId"
                 control={control}
@@ -576,7 +576,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           </div>
           {!order && storeId && clientsLoaded && clients.length === 0 && (
             <p className="mt-1.5 text-xs text-gray-500">
-              Nenhum cliente nesta loja.{' '}
+              Nenhum cliente nesta empresa.{' '}
               <button
                 type="button"
                 onClick={openNewClientModal}
