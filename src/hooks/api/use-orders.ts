@@ -110,6 +110,7 @@ export function useUpdateOrder() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order-payment'] }) // total/finalização mudam o pagamento online
       queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
       queryClient.invalidateQueries({ queryKey: ['services'] }) // Invalidar serviços caso novos tenham sido salvos
@@ -164,6 +165,7 @@ export function useUpdateOrderStatus() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order-payment'] }) // total/finalização mudam o pagamento online
       queryClient.invalidateQueries({ queryKey: ['client-maintenance'] }) // finalizar zera componentes
       queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
@@ -190,6 +192,7 @@ export function useUpdateOrderPricing() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order-payment'] }) // total/finalização mudam o pagamento online
       queryClient.invalidateQueries({ queryKey: ['order', variables.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
     },
@@ -230,6 +233,7 @@ export function useUpdateOrderPickup(orderId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order-payment'] }) // total/finalização mudam o pagamento online
       queryClient.invalidateQueries({ queryKey: ['order', orderId] })
       queryClient.invalidateQueries({ queryKey: ['order-pickup', orderId] })
     },
@@ -246,6 +250,7 @@ export function useDeleteOrder() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['order-payment'] }) // total/finalização mudam o pagamento online
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
       queryClient.invalidateQueries({ queryKey: ['client-packages'] })
       queryClient.invalidateQueries({ queryKey: ['clients'] })

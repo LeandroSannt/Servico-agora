@@ -160,7 +160,8 @@ async function loadState(orderId: string, reloaded = false): Promise<{
     total,
     maxInstallments: gateway.maxInstallments,
     gatewayActive: gateway.status === 'ATIVO',
-    options: {
+    // Sem o que cobrar (OS paga, zerada, VIP...): nenhuma opção, para não mostrar só a taxa
+    options: reason !== null ? { pix: 0, card: [] } : {
       pix: chargeTotal(total, 'PIX', 1, pricing),
       card: Array.from({ length: Math.max(1, gateway.maxInstallments) }, (_, i) => {
         const value = chargeTotal(total, 'CREDIT_CARD', i + 1, pricing)
