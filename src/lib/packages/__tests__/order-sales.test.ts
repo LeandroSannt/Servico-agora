@@ -20,7 +20,7 @@ const pkgRow = (over: Record<string, unknown> = {}) => ({
   quantity: 5,
   price: '200.00',
   isActive: true,
-  storeId: 'loja1',
+  store: { companyId: 'emp1' },
   serviceId: 's1',
   service: { isActive: true },
   ...over,
@@ -31,25 +31,25 @@ describe('loadSellablePackages', () => {
 
   it('devolve um item por id pedido, repetindo o mesmo pacote', async () => {
     findMany.mockResolvedValue([pkgRow()])
-    const out = await loadSellablePackages('loja1', ['p1', 'p1'])
+    const out = await loadSellablePackages('emp1', ['p1', 'p1'])
     expect(out).toHaveLength(2)
     expect(out[0]).toEqual({ id: 'p1', name: '5 lavagens', quantity: 5, price: 200, serviceId: 's1' })
   })
   it('sem pacotes não consulta o banco', async () => {
-    expect(await loadSellablePackages('loja1', [])).toEqual([])
+    expect(await loadSellablePackages('emp1', [])).toEqual([])
     expect(findMany).not.toHaveBeenCalled()
   })
   it.each([
-    ['de outra loja', pkgRow({ storeId: 'loja2' }), 'Pacote não pertence à loja da OS'],
+    ['de outra empresa', pkgRow({ store: { companyId: 'emp2' } }), 'Pacote não pertence à empresa da OS'],
     ['inativo', pkgRow({ isActive: false }), 'Pacote "5 lavagens" está inativo'],
     ['com serviço inativo', pkgRow({ service: { isActive: false } }), 'Serviço do pacote "5 lavagens" está inativo'],
   ])('recusa pacote %s', async (_l, row, message) => {
     findMany.mockResolvedValue([row])
-    await expect(loadSellablePackages('loja1', ['p1'])).rejects.toThrow(message)
+    await expect(loadSellablePackages('emp1', ['p1'])).rejects.toThrow(message)
   })
   it('recusa pacote inexistente', async () => {
     findMany.mockResolvedValue([])
-    await expect(loadSellablePackages('loja1', ['nao-existe'])).rejects.toBeInstanceOf(PackageSaleError)
+    await expect(loadSellablePackages('emp1', ['nao-existe'])).rejects.toBeInstanceOf(PackageSaleError)
   })
 })
 

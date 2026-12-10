@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { productSchema } from '@/lib/validations'
 import { requireAuth, type AuthUser } from '@/lib/auth-utils'
+import { denyIfNoStoreAccess } from '@/lib/packages/store-access'
 
-// Acesso por loja: mesma regra usada na criação (empresa do admin ou loja do usuário)
+// Catálogo compartilhado pelas lojas da empresa: mesma regra dos demais cadastros
 function canAccessStore(user: AuthUser, store: { id: string; companyId: string }) {
-  if (user.role === 'SUPER_ADMIN') return true
-  if (user.role === 'COMPANY_ADMIN') return store.companyId === user.companyId
-  return user.storeId === store.id
+  return denyIfNoStoreAccess(user, store) === null
 }
 
 const forbidden = () => NextResponse.json({ error: 'Sem permissão para este produto' }, { status: 403 })

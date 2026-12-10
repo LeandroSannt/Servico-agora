@@ -113,6 +113,7 @@ export default function ProductForm({ product, onSuccess, onCancel }: ProductFor
           label="Preço (R$)"
           placeholder="R$ 0,00"
           mask="currency"
+          inputMode="numeric"
           error={errors.price?.message}
           {...register('price')}
         />

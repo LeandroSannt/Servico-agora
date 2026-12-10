@@ -1,13 +1,61 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Building2, Edit, Trash2, MoreVertical } from 'lucide-react'
-import { Button, Input, Badge, EmptyState, Modal } from '@/components/ui'
+import { Plus, Search, Building2, Edit, Trash2, MoreVertical, Settings } from 'lucide-react'
+import { Button, Input, Badge, EmptyState, Modal, Select } from '@/components/ui'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
 import CompanyForm from '@/components/forms/CompanyForm'
-import { useCompanies, useDeleteCompany } from '@/hooks/api'
+import {
+  useCompanies,
+  useDeleteCompany,
+  type CompanyBilling,
+  type CompanyGateway,
+} from '@/hooks/api'
 import { formatCNPJ, formatPhone } from '@/lib/utils'
+import CompanySettingsModal from '@/components/companies/CompanySettingsModal'
+import { SituationBadge, valueText } from '@/components/billing/SubscriptionPanel'
+import { SITUATION_LABELS } from '@/lib/billing/labels'
+import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
+
+const BILLING_STATUS_OPTIONS = [
+  { value: '', label: 'Todas as assinaturas' },
+  ...Object.entries(SITUATION_LABELS).map(([value, label]) => ({ value, label })),
+]
+
+// Situação da assinatura + valor/ciclo, na linha da empresa
+function BillingCell({ billing }: { billing?: CompanyBilling }) {
+  if (!billing) return <span className="text-gray-500">-</span>
+  return (
+    <div className="space-y-1">
+      <SituationBadge situation={billing.situation} />
+      {billing.monthlyValue !== null && <p className="text-xs text-gray-700">{valueText(billing)}</p>}
+      {billing.overdueDays > 0 && <p className="text-xs text-red-700">{billing.overdueDays} dia(s) de atraso</p>}
+    </div>
+  )
+}
+
+// Pagamento da OS pelo gateway: só a situação (a configuração fica na janela Configurações)
+const GATEWAY_SHORT_LABELS = { DESLIGADO: 'Desligado', AGUARDANDO_CHAVE: 'Sem chave', ATIVO: 'Ativo' } as const
+const WEBHOOK_SHORT_LABELS = { OK: 'Webhook ok', PAUSADO: 'Webhook pausado', REMOVIDO: 'Webhook removido' } as const
+
+function GatewayStatus({ gateway }: { gateway?: CompanyGateway }) {
+  if (!gateway) return null
+  const broken = gateway.webhookState === 'PAUSADO' || gateway.webhookState === 'REMOVIDO'
+  return (
+    <p className="text-xs text-gray-500" title={GATEWAY_STATUS_LABELS[gateway.status]}>
+      Pagamento da OS:{' '}
+      <span className={gateway.status === 'ATIVO' ? 'text-green-700' : 'text-gray-700'}>
+        {GATEWAY_SHORT_LABELS[gateway.status]}
+      </span>
+      {broken && gateway.webhookState && (
+        <span className="block text-red-700" title={WEBHOOK_STATE_LABELS[gateway.webhookState]}>
+          {WEBHOOK_SHORT_LABELS[gateway.webhookState]}
+        </span>
+      )}
+    </p>
+  )
+}
 
 interface Company {
   id: string
@@ -28,6 +76,8 @@ interface Company {
     stores: number
     users: number
   }
+  billing?: CompanyBilling
+  gateway?: CompanyGateway
 }
 
 // Logo da empresa na lista; se a imagem falhar, volta para a inicial
@@ -53,8 +103,10 @@ export default function CompaniesPage() {
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [billingStatus, setBillingStatus] = useState('')
+  const [settingsCompany, setSettingsCompany] = useState<Company | null>(null)
 
-  const { data: companiesData, isLoading: loading } = useCompanies({ search, limit: 50 })
+  const { data: companiesData, isLoading: loading } = useCompanies({ search, limit: 50, billingStatus })
   const deleteMutation = useDeleteCompany()
 
   const companies = companiesData?.data || []
@@ -124,6 +176,16 @@ export default function CompaniesPage() {
                 </button>
                 <button
                   onClick={() => {
+                    setSettingsCompany(company)
+                    setOpenActionsId(null)
+                  }}
+                  className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                >
+                  <Settings className="h-4 w-4" />
+                  Configurações
+                </button>
+                <button
+                  onClick={() => {
                     setDeleteConfirm(company.id)
                     setOpenActionsId(null)
                   }}
@@ -147,6 +209,11 @@ export default function CompaniesPage() {
           <span className="text-gray-500">Gestor:</span>
           <span className="ml-1 text-gray-700">{company.managerName || '-'}</span>
         </div>
+      </div>
+
+      <div className="space-y-1 rounded-lg border border-gray-200 px-3 py-2">
+        <BillingCell billing={company.billing} />
+        <GatewayStatus gateway={company.gateway} />
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t">
@@ -178,14 +245,24 @@ export default function CompaniesPage() {
       {/* Search */}
       <Card>
         <CardContent className="py-3 sm:py-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <Input
-              placeholder="Buscar por nome, CNPJ ou email..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10"
-            />
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <Input
+                placeholder="Buscar por nome, CNPJ ou email..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+            <div className="sm:w-56">
+              <Select
+                aria-label="Filtrar por situação da assinatura"
+                options={BILLING_STATUS_OPTIONS}
+                value={billingStatus}
+                onChange={(e) => setBillingStatus(e.target.value)}
+              />
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -201,7 +278,11 @@ export default function CompaniesPage() {
             <EmptyState
               icon={<Building2 className="w-8 h-8" />}
               title="Nenhuma empresa encontrada"
-              description="Comece cadastrando a primeira empresa no sistema"
+              description={
+                billingStatus || search
+                  ? 'Ajuste a busca ou o filtro de assinatura'
+                  : 'Comece cadastrando a primeira empresa no sistema'
+              }
               action={
                 <Button onClick={handleCreate}>
                   <Plus className="w-4 h-4 mr-2" />
@@ -232,6 +313,7 @@ export default function CompaniesPage() {
                     <TableHead>Contato</TableHead>
                     <TableHead>Lojas</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Assinatura</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -267,11 +349,27 @@ export default function CompaniesPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>
+                        <div className="space-y-1">
+                          <BillingCell billing={company.billing} />
+                          <GatewayStatus gateway={company.gateway} />
+                        </div>
+                      </TableCell>
+                      <TableCell>
                         <div className="flex items-center justify-end gap-2">
                           <Button
                             variant="ghost"
                             size="icon"
+                            onClick={() => setSettingsCompany(company)}
+                            aria-label="Configurações da empresa"
+                            title="Configurações (assinatura, pagamento da OS)"
+                          >
+                            <Settings className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleEdit(company)}
+                            aria-label="Editar empresa"
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
@@ -312,6 +410,15 @@ export default function CompaniesPage() {
           }}
         />
       </Modal>
+
+      {/* Configurações da matriz: assinatura, pagamento da OS (e futuras, como o WhatsApp bot) */}
+      {settingsCompany && (
+        <CompanySettingsModal
+          key={settingsCompany.id}
+          company={settingsCompany}
+          onClose={() => setSettingsCompany(null)}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       <Modal

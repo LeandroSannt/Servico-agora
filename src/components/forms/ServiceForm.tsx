@@ -127,6 +127,7 @@ export default function ServiceForm({ service, onSuccess, onCancel }: ServiceFor
           label="Preço (R$)"
           placeholder="R$ 0,00"
           mask="currency"
+          inputMode="numeric"
           error={errors.price?.message}
           {...register('price')}
         />

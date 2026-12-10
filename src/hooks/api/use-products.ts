@@ -26,20 +26,22 @@ interface ProductsResponse {
 interface UseProductsParams {
   search?: string
   storeId?: string
+  /** Loja em uso (OS, pacote): lista os cadastros compartilhados da empresa dela */
+  forStoreId?: string
   active?: boolean
   page?: number
   limit?: number
 }
 
 export function useProducts(params: UseProductsParams = {}) {
-  const { search = '', storeId, active, page = 1, limit = 50 } = params
+  const { search = '', storeId, forStoreId, active, page = 1, limit = 50 } = params
 
   return useQuery<ProductsResponse>({
-    queryKey: ['products', { search, storeId, active, page, limit }],
+    queryKey: ['products', { search, storeId, forStoreId, active, page, limit }],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data } = await axios.get('/api/products', {
-        params: { search, storeId, active: active ? 1 : undefined, page, limit },
+        params: { search, storeId, forStoreId, active: active ? 1 : undefined, page, limit },
       })
       return data
     },

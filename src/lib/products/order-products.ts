@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 
 export class ProductAccessError extends Error {
   constructor() {
-    super('Produto não pertence à loja da OS')
+    super('Produto não pertence à empresa da OS')
     this.name = 'ProductAccessError'
   }
 }
@@ -16,10 +16,18 @@ interface Input {
   equipmentIds?: string[]
 }
 
-export async function resolveOrderProducts(tx: Prisma.TransactionClient, storeId: string, products: Input[]) {
+/**
+ * Produtos da OS: do catálogo de qualquer loja da empresa (compartilhado); o produto novo salvo
+ * no catálogo nasce na loja da OS.
+ */
+export async function resolveOrderProducts(
+  tx: Prisma.TransactionClient,
+  { storeId, companyId }: { storeId: string; companyId: string },
+  products: Input[]
+) {
   const ids = Array.from(new Set(products.map((p) => p.productId).filter((x): x is string => !!x)))
   if (ids.length > 0) {
-    const found = await tx.product.findMany({ where: { id: { in: ids }, storeId }, select: { id: true } })
+    const found = await tx.product.findMany({ where: { id: { in: ids }, store: { companyId } }, select: { id: true } })
     if (found.length !== ids.length) throw new ProductAccessError()
   }
   const out: { name: string; quantity: number; unitPrice: number; productId: string | null; equipmentIds: string[] }[] = []
@@ -40,9 +48,9 @@ export async function resolveOrderProducts(tx: Prisma.TransactionClient, storeId
  */
 export async function createOrderProducts(
   tx: Prisma.TransactionClient,
-  { orderId, storeId, products }: { orderId: string; storeId: string; products: Input[] }
+  { orderId, storeId, companyId, products }: { orderId: string; storeId: string; companyId: string; products: Input[] }
 ) {
-  const resolved = await resolveOrderProducts(tx, storeId, products)
+  const resolved = await resolveOrderProducts(tx, { storeId, companyId }, products)
   for (const p of resolved) {
     // Um a um: a ordem de exibição é createdAt+id, como nos itens de serviço
     await tx.orderProduct.create({

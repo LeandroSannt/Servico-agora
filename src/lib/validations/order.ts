@@ -110,6 +110,8 @@ export const updateOrderStatusSchema = z.object({
   equipmentKm: z.record(z.string(), z.coerce.number().min(0).max(1_000_000)).optional(),
   // Recomendação do mecânico por equipamento ao finalizar (equipmentId -> texto; vazio apaga)
   recommendations: z.record(z.string(), z.string().max(500, 'Recomendação com no máximo 500 caracteres')).optional(),
+  // Ao finalizar: repassar as taxas do Asaas ao cliente no pagamento online
+  passPaymentCosts: z.boolean().optional(),
 })
 
 export type OrderServiceFormData = z.infer<typeof orderServiceSchema>

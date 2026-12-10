@@ -2,6 +2,7 @@
 import { MessageCircle, Phone, MapPin } from 'lucide-react'
 import OrderReceipt from '@/components/orders/OrderReceipt'
 import OrderProgress from '@/components/orders/OrderProgress'
+import OrderPaymentBlock from '@/components/payments/OrderPaymentBlock'
 import { whatsappLink } from '@/lib/orders/public-link'
 import type { OrderStatus, ProgressStep } from '@/lib/orders/progress'
 import type { ComponentProps } from 'react'
@@ -17,6 +18,7 @@ export interface PublicOrderViewProps {
   steps: ProgressStep[]
   receiptOrder: ComponentProps<typeof OrderReceipt>['order']
   photoUrls: string[]
+  token: string
 }
 
 export default function PublicOrderView({
@@ -30,6 +32,7 @@ export default function PublicOrderView({
   steps,
   receiptOrder,
   photoUrls,
+  token,
 }: PublicOrderViewProps) {
   const whatsapp = whatsappLink(contactPhone)
 
@@ -70,6 +73,9 @@ export default function PublicOrderView({
 
         {/* Valores */}
         <OrderReceipt order={receiptOrder} hideClientPhone />
+
+        {/* Pagamento online (só aparece quando disponível ou já pago) */}
+        <OrderPaymentBlock source={{ kind: 'public', token }} />
 
         {/* Fotos */}
         {photoUrls.length > 0 && (

@@ -48,13 +48,14 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
     const pkg = await prisma.servicePackage.findUnique({
       where: { id: data.packageId },
-      include: { service: { select: { isActive: true } } },
+      include: { service: { select: { isActive: true } }, store: { select: { companyId: true } } },
     })
     if (!pkg) return NextResponse.json({ error: 'Pacote não encontrado' }, { status: 404 })
     if (!pkg.isActive) return NextResponse.json({ error: 'Pacote inativo' }, { status: 400 })
     if (!pkg.service.isActive) return NextResponse.json({ error: 'Serviço do pacote está inativo' }, { status: 400 })
-    if (pkg.storeId !== client.storeId) {
-      return NextResponse.json({ error: 'Pacote não pertence à loja do cliente' }, { status: 400 })
+    // Pacotes e clientes são compartilhados pelas lojas da empresa
+    if (pkg.store.companyId !== client.store.companyId) {
+      return NextResponse.json({ error: 'Pacote não pertence à empresa do cliente' }, { status: 400 })
     }
 
     const created = await prisma.clientPackage.create({

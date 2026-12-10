@@ -31,10 +31,10 @@ export interface SellablePackage {
 }
 
 /**
- * Carrega os pacotes a vender (ids podem repetir: dois do mesmo pacote) e valida loja, pacote
- * ativo e serviço ativo. Devolve um item por id pedido, na mesma ordem.
+ * Carrega os pacotes a vender (ids podem repetir: dois do mesmo pacote) e valida empresa (pacotes
+ * são compartilhados pelas lojas da empresa), pacote ativo e serviço ativo. Devolve um item por id pedido, na mesma ordem.
  */
-export async function loadSellablePackages(storeId: string, packageIds: string[]): Promise<SellablePackage[]> {
+export async function loadSellablePackages(companyId: string, packageIds: string[]): Promise<SellablePackage[]> {
   if (packageIds.length === 0) return []
   const unique = Array.from(new Set(packageIds))
   const found = await prisma.servicePackage.findMany({
@@ -45,7 +45,7 @@ export async function loadSellablePackages(storeId: string, packageIds: string[]
       quantity: true,
       price: true,
       isActive: true,
-      storeId: true,
+      store: { select: { companyId: true } },
       serviceId: true,
       service: { select: { isActive: true } },
     },
@@ -53,7 +53,7 @@ export async function loadSellablePackages(storeId: string, packageIds: string[]
   const byId = new Map(found.map((p) => [p.id, p]))
   return packageIds.map((id) => {
     const pkg = byId.get(id)
-    if (!pkg || pkg.storeId !== storeId) throw new PackageSaleError(400, 'Pacote não pertence à loja da OS')
+    if (!pkg || pkg.store.companyId !== companyId) throw new PackageSaleError(400, 'Pacote não pertence à empresa da OS')
     if (!pkg.isActive) throw new PackageSaleError(400, `Pacote "${pkg.name}" está inativo`)
     if (!pkg.service.isActive) throw new PackageSaleError(400, `Serviço do pacote "${pkg.name}" está inativo`)
     return { id: pkg.id, name: pkg.name, quantity: pkg.quantity, price: Number(pkg.price), serviceId: pkg.serviceId }

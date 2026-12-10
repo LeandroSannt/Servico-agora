@@ -39,7 +39,7 @@ export default function OrderProductsSection({
   renderEquipmentPicker,
 }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'products' })
-  const { data: catalogData, isLoading: catalogLoading } = useProducts({ storeId: storeId || undefined, active: true, limit: 100 })
+  const { data: catalogData, isLoading: catalogLoading } = useProducts({ forStoreId: storeId || undefined, active: true, limit: 100 })
   const catalog = storeId ? catalogData?.data ?? [] : []
   const watched = watch('products')
 
@@ -123,9 +123,9 @@ export default function OrderProductsSection({
                 <div className="col-span-6 sm:col-span-3">
                   <Input
                     label="Preço unit. (R$)"
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    placeholder="R$ 0,00"
+                    mask="currency"
+                    inputMode="numeric"
                     error={errors.products?.[index]?.unitPrice?.message}
                     {...register(`products.${index}.unitPrice` as const, { valueAsNumber: true })}
                   />

@@ -29,7 +29,7 @@ interface Props {
 export default function OrderPackageSalesSection({ storeId, sales, canSell, showValues, onAdd, onRemove }: Props) {
   const [packageId, setPackageId] = useState('')
   const [useNow, setUseNow] = useState(true)
-  const { data, isLoading } = usePackages({ storeId, sellable: true, enabled: canSell && !!storeId })
+  const { data, isLoading } = usePackages({ forStoreId: storeId, sellable: true, enabled: canSell && !!storeId })
   const packages = data?.data ?? []
   const selected = packages.find((p) => p.id === packageId)
 

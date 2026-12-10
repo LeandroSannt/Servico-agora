@@ -23,11 +23,17 @@ describe('denyIfNoStoreAccess', () => {
     expect(denyIfNoStoreAccess(user('COMPANY_ADMIN', null, null), store)?.status).toBe(403)
   })
 
-  it('gerente e funcionário acessam só a própria loja, mesmo dentro da empresa', () => {
+  it('gerente e funcionário usam os cadastros de todas as lojas da própria empresa', () => {
     for (const role of ['MANAGER', 'EMPLOYEE'] as const) {
       expect(denyIfNoStoreAccess(user(role, 'co1', 'st1'), store)).toBeNull()
-      expect(denyIfNoStoreAccess(user(role, 'co1', 'st2'), store)?.status).toBe(403)
-      expect(denyIfNoStoreAccess(user(role, 'co1', null), store)?.status).toBe(403)
+      expect(denyIfNoStoreAccess(user(role, 'co1', 'st2'), store)).toBeNull()
+      expect(denyIfNoStoreAccess(user(role, 'co2', 'st9'), store)?.status).toBe(403)
     }
+  })
+
+  it('loja sem empresa vinculada fica só com a própria loja', () => {
+    expect(denyIfNoStoreAccess(user('EMPLOYEE', null, 'st1'), store)).toBeNull()
+    expect(denyIfNoStoreAccess(user('EMPLOYEE', null, 'st2'), store)?.status).toBe(403)
+    expect(denyIfNoStoreAccess(user('EMPLOYEE', null, null), store)?.status).toBe(403)
   })
 })

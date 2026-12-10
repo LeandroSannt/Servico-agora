@@ -41,6 +41,8 @@ model Company {
   stores Store[]
   users  User[]
   whatsappConfig WhatsAppConfig?
+  subscription CompanySubscription?
+  paymentGateway PaymentGatewayConfig?
 
   @@map("companies")
 }
@@ -136,6 +138,9 @@ model Client {
   // Autenticação do cliente
   passwordHash String? @map("password_hash")
 
+  // Cliente no Asaas (o cliente pertence a uma loja, logo a uma empresa)
+  asaasCustomerId String? @map("asaas_customer_id")
+
   // Strava OAuth
   stravaAthleteId    Int?      @unique @map("strava_athlete_id")
   stravaAccessToken  String?   @map("strava_access_token")
@@ -219,6 +224,10 @@ model ServiceOrder {
   updatedAt   DateTime  @updatedAt @map("updated_at")
   finishedAt  DateTime? @map("finished_at")
   paidAt      DateTime? @map("paid_at")
+  // Forma de pagamento escolhida ao marcar a OS como paga; nula nas OS anteriores
+  paymentMethod ServiceOrderPaymentMethod? @map("payment_method")
+  // Decidido ao finalizar: repassa ao cliente as taxas do Asaas da matriz no pagamento online
+  passPaymentCosts Boolean @default(true) @map("pass_payment_costs")
   // Última troca de status. Nulo nas OS anteriores ao campo (a UI cai em paidAt/finishedAt/updatedAt)
   statusChangedAt DateTime? @map("status_changed_at")
   // Previsão de quando o cliente retira o equipamento. Nula nas OS anteriores ao campo
@@ -249,9 +258,100 @@ model ServiceOrder {
   componentReplacements ComponentReplacement[]
   recommendations       OrderRecommendation[]
   pickupChanges         OrderPickupChange[]
+  payments              OrderPayment[]
 
   @@index([pickupAt])
   @@map("service_orders")
+}
+
+enum OrderPaymentMethod {
+  PIX
+  CREDIT_CARD
+}
+
+enum OrderPaymentStatus {
+  PENDING
+  PAID
+  CANCELED
+  REFUNDED
+  DUPLICATE
+}
+
+enum ServiceOrderPaymentMethod {
+  MANUAL
+  PIX_ONLINE
+  CARTAO_ONLINE
+}
+
+// Configuração do gateway de pagamento (Asaas) da empresa
+model PaymentGatewayConfig {
+  id        String  @id @default(cuid())
+  // Liberado pelo super admin
+  enabled   Boolean @default(false)
+
+  apiKeyEncrypted       String? @map("api_key_encrypted")
+  apiKeyLast4           String? @map("api_key_last4")
+  webhookTokenEncrypted String? @map("webhook_token_encrypted")
+  asaasWebhookId        String? @map("asaas_webhook_id")
+  maxInstallments       Int     @default(1) @map("max_installments")
+  // Taxas do contrato Asaas da empresa, lidas da conta (GET /myAccount/fees); embutidas no valor
+  // cobrado quando a OS é finalizada com repasse (a loja recebe o valor cheio)
+  pixFee                Decimal @default(0) @db.Decimal(10, 2) @map("pix_fee")
+  cardFeePercent1x      Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_1x")
+  cardFeePercent2to6    Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_2to6")
+  cardFeePercent7to12   Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_7to12")
+  cardFeeFixed          Decimal @default(0) @db.Decimal(10, 2) @map("card_fee_fixed")
+  feesCheckedAt         DateTime? @map("fees_checked_at")
+  connectedAt           DateTime? @map("connected_at")
+  // Último resultado da checagem do webhook: OK, PAUSADO ou REMOVIDO
+  webhookState          String?   @map("webhook_state")
+  webhookCheckedAt      DateTime? @map("webhook_checked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  companyId String  @unique @map("company_id")
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("payment_gateway_configs")
+}
+
+// Cobrança online (Asaas) de uma OS
+model OrderPayment {
+  id               String             @id @default(cuid())
+  companyId        String             @map("company_id")
+  method           OrderPaymentMethod
+  installmentCount Int                @default(1) @map("installment_count")
+  // Valor cobrado do cliente (com as taxas do Asaas embutidas, se a OS repassa)
+  value            Decimal            @db.Decimal(10, 2)
+  // Valor da OS quando a cobrança foi criada (null nas antigas: igual a value)
+  baseValue        Decimal?           @db.Decimal(10, 2) @map("base_value")
+  status           OrderPaymentStatus @default(PENDING)
+
+  // 1ª parcela ou cobrança única
+  asaasPaymentId     String? @unique @map("asaas_payment_id")
+  asaasInstallmentId String? @unique @map("asaas_installment_id")
+  // = orderId enquanto PENDING, null depois: garante uma cobrança aberta por OS
+  openForOrderId     String? @unique @map("open_for_order_id")
+
+  invoiceUrl   String?   @map("invoice_url")
+  pixPayload   String?   @db.Text @map("pix_payload")
+  pixImage     String?   @db.Text @map("pix_image")
+  pixExpiresAt DateTime? @map("pix_expires_at")
+
+  paidValue Decimal?  @db.Decimal(10, 2) @map("paid_value")
+  paidAt    DateTime? @map("paid_at")
+  // VALOR_DIFERENTE, DUPLICIDADE ou ESTORNO
+  alert     String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  orderId String       @map("order_id")
+  order   ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_payments")
 }
 
 // Histórico de alterações da previsão de retirada. A primeira definição (antes vazia)
@@ -722,4 +822,71 @@ model PackageUsage {
 
   @@index([clientPackageId])
   @@map("package_usages")
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELED
+  REFUNDED
+}
+
+// Assinatura da empresa cobrada pelo dono do sistema (conta Asaas da plataforma)
+model CompanySubscription {
+  id        String  @id @default(cuid())
+  companyId String  @unique @map("company_id")
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  monthlyValue        Decimal? @db.Decimal(10, 2) @map("monthly_value")
+  dueDay              Int?     @map("due_day") // 1 a 28
+  billingType         String   @default("UNDEFINED") @map("billing_type") // UNDEFINED (boleto/Pix à escolha) | CREDIT_CARD
+  cycle               String   @default("MONTHLY") // MONTHLY | QUARTERLY | SEMIANNUALLY | YEARLY (valor = cada cobrança do ciclo)
+  asaasCustomerId     String?  @map("asaas_customer_id")
+  asaasSubscriptionId String?  @unique @map("asaas_subscription_id")
+
+  canceledAt         DateTime? @map("canceled_at")
+  manualBlockedAt    DateTime? @map("manual_blocked_at")
+  accessGrantedUntil DateTime? @db.Date @map("access_granted_until")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  invoices SubscriptionInvoice[]
+
+  @@map("company_subscriptions")
+}
+
+model SubscriptionInvoice {
+  id             String              @id @default(cuid())
+  subscriptionId String              @map("subscription_id")
+  subscription   CompanySubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  asaasPaymentId String        @unique @map("asaas_payment_id")
+  // Assinatura do Asaas a que a cobrança pertence; só as da assinatura atual contam para o bloqueio
+  asaasSubscriptionId String?  @map("asaas_subscription_id")
+  value          Decimal       @db.Decimal(10, 2)
+  dueDate        DateTime      @db.Date @map("due_date")
+  status         InvoiceStatus @default(PENDING)
+  paidAt         DateTime?     @map("paid_at")
+  invoiceUrl     String?       @map("invoice_url")
+
+  overdueEmailSentAt DateTime? @map("overdue_email_sent_at")
+  finalWarningSentAt DateTime? @map("final_warning_sent_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([subscriptionId, status])
+  @@map("subscription_invoices")
+}
+
+// Eventos de webhook já processados (o id vem do Asaas) para ignorar reentregas
+model AsaasWebhookEvent {
+  id         String   @id
+  scope      String   // "platform" ou o id da empresa (Fase 2)
+  event      String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("asaas_webhook_events")
 }

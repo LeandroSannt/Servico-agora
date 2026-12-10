@@ -308,7 +308,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
 
   // Fetch clients and services using React Query (filtrados pela loja do form)
   const [clientSearch, setClientSearch] = useState('')
-  const { data: clientsData, isSuccess: clientsLoaded, isFetching: clientsFetching } = useClients({ storeId: storeId, search: clientSearch, limit: 50 })
+  const { data: clientsData, isSuccess: clientsLoaded, isFetching: clientsFetching } = useClients({ forStoreId: storeId, search: clientSearch, limit: 50 })
   const clients = clientsData?.data || []
 
   // OS VIP tem total zerado: na edição vale o snapshot da OS; na criação, o cliente selecionado
@@ -316,7 +316,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
     ? !!order.isVipOrder
     : !!clients.find((c) => c.id === clientId)?.isVip
 
-  const { data: servicesData } = useServices({ storeId: storeId, limit: 100 })
+  const { data: servicesData } = useServices({ forStoreId: storeId, limit: 100 })
   const services = servicesData?.data || []
 
   // Nome com que cada serviço vinculado entrou no formulário (carregado da OS ou escolhido no
@@ -651,10 +651,10 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           />
         )}
 
-        {/* Cliente */}
-        <div>
+        {/* Cliente (min-w-0: nome longo é cortado, não alarga o modal) */}
+        <div className="min-w-0">
           <div className="flex items-end gap-2">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <Controller
                 name="clientId"
                 control={control}
@@ -673,6 +673,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                     }}
                     onSearch={setClientSearch}
                     loading={clientsFetching}
+                    dropdownAlign="right"
                   />
                 )}
               />
@@ -691,7 +692,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
           </div>
           {!order && storeId && clientsLoaded && clients.length === 0 && (
             <p className="mt-1.5 text-xs text-gray-500">
-              Nenhum cliente nesta loja.{' '}
+              Nenhum cliente nesta empresa.{' '}
               <button
                 type="button"
                 onClick={openNewClientModal}
@@ -868,9 +869,9 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                     {showValues && (
                       <Input
                         label="Preço (R$)"
-                        type="number"
-                        step="0.01"
-                        min="0"
+                        placeholder="R$ 0,00"
+                        mask="currency"
+                        inputMode="numeric"
                         error={errors.services?.[index]?.price?.message}
                         {...register(`services.${index}.price` as const, { valueAsNumber: true })}
                       />

@@ -22,17 +22,19 @@ export interface ServicePackage {
 interface UsePackagesParams {
   search?: string
   storeId?: string
+  /** Loja em uso (OS, pacote): lista os cadastros compartilhados da empresa dela */
+  forStoreId?: string
   sellable?: boolean
   enabled?: boolean
 }
 
 export function usePackages(params: UsePackagesParams = {}) {
-  const { search = '', storeId, sellable, enabled = true } = params
+  const { search = '', storeId, forStoreId, sellable, enabled = true } = params
   return useQuery<{ data: ServicePackage[] }>({
-    queryKey: ['packages', { search, storeId, sellable }],
+    queryKey: ['packages', { search, storeId, forStoreId, sellable }],
     queryFn: async () => {
       const { data } = await axios.get('/api/packages', {
-        params: { search, storeId, sellable: sellable ? 'true' : undefined },
+        params: { search, storeId, forStoreId, sellable: sellable ? 'true' : undefined },
       })
       return data
     },

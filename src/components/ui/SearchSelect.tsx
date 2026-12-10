@@ -25,6 +25,8 @@ interface SearchSelectProps {
   /** Quando informado, a busca é feita pelo servidor (pai controla options). */
   onSearch?: (query: string) => void
   loading?: boolean
+  /** Lado da lista quando ela é mais larga que o campo; 'right' para campos na borda direita de um modal */
+  dropdownAlign?: 'left' | 'right'
 }
 
 /** Remove acentos e caixa para comparar na busca. */
@@ -50,6 +52,7 @@ export default function SearchSelect({
   id,
   onSearch,
   loading,
+  dropdownAlign = 'left',
 }: SearchSelectProps) {
   const autoId = useId()
   const fieldId = id ?? autoId
@@ -143,7 +146,12 @@ export default function SearchSelect({
         <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
 
         {open && (
-          <div className="absolute z-30 mt-1 w-full min-w-[16rem] bg-white border border-gray-200 rounded-lg shadow-lg">
+          <div
+            className={cn(
+              'absolute z-30 mt-1 w-full min-w-[16rem] bg-white border border-gray-200 rounded-lg shadow-lg',
+              dropdownAlign === 'right' ? 'right-0' : 'left-0'
+            )}
+          >
             <div className="flex items-center gap-2 px-3 border-b border-gray-200">
               <Search className="h-4 w-4 text-gray-400 shrink-0" />
               <input
