@@ -229,11 +229,12 @@ export async function createOrderCharge(
   // A antiga já tinha sido paga: a OS foi baixada por ela, não cria outra
   if (open && (await closeCharge(open, asaas))) throw UNAVAILABLE()
 
-  // Cliente no Asaas: criado uma vez; o documento só é gravado se o cadastro não tinha um
+  // Cliente no Asaas: criado uma vez. O documento informado fica no cadastro do cliente (que
+  // não tinha um válido), para a próxima cobrança não pedir de novo.
   const digits = onlyDigits(document)
   let customerId = order.client.asaasCustomerId
   const clientData: { document?: string; asaasCustomerId?: string } = {}
-  if (!storedDocument) clientData.document = digits
+  if (state.needsDocument) clientData.document = digits
   if (!customerId) {
     customerId = (await asaas.createCustomer({ name: order.client.name, cpfCnpj: digits, externalReference: order.client.id })).id
     clientData.asaasCustomerId = customerId

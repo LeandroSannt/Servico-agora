@@ -184,6 +184,16 @@ describe('createOrderCharge', () => {
     expect(err.message).toBe('Pagamento online indisponível para esta OS')
   })
 
+  it('documento inválido no cadastro: pede de novo e grava o informado por cima', async () => {
+    m.orderFind.mockResolvedValue(order({ client: { id: 'cl1', name: 'Ana', document: '123', asaasCustomerId: null } }))
+    await createOrderCharge('o1', { method: 'PIX', document: VALID_CPF })
+    expect(m.asaas.createCustomer).toHaveBeenCalledWith(expect.objectContaining({ cpfCnpj: '52998224725' }))
+    expect(m.clientUpdate).toHaveBeenCalledWith({
+      where: { id: 'cl1' },
+      data: { document: '52998224725', asaasCustomerId: 'cus_new' },
+    })
+  })
+
   it('Pix: cria cliente Asaas, grava documento e cobrança', async () => {
     noDoc()
     const v = await createOrderCharge('o1', { method: 'PIX', document: VALID_CPF })
