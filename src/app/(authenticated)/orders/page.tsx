@@ -12,6 +12,7 @@ import OrderShareLink from '@/components/orders/OrderShareLink'
 import OrderPricingPanel from '@/components/orders/OrderPricingPanel'
 import FinishOrderModal from '@/components/orders/FinishOrderModal'
 import { useOrders, useDeleteOrder, useUpdateOrderStatus, fetchOrderEquipmentKm, type OrderEquipmentKm } from '@/hooks/api'
+import { fetchOrderPaymentState } from '@/hooks/api/use-order-payment'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
 import ScopeFilter, { type ScopeValue } from '@/components/layout/ScopeFilter'
 import { orderEquipmentNames, summarizeNames } from '@/lib/equipments/order-equipments'
@@ -151,7 +152,11 @@ export default function OrdersPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [statusChangeOrder, setStatusChangeOrder] = useState<Order | null>(null)
   const [pausedReason, setPausedReason] = useState('')
-  const [finishData, setFinishData] = useState<{ order: Order; equipments: OrderEquipmentKm[] } | null>(null)
+  const [finishData, setFinishData] = useState<{
+    order: Order
+    equipments: OrderEquipmentKm[]
+    askPaymentCosts: boolean
+  } | null>(null)
   const [checkingFinish, setCheckingFinish] = useState(false)
 
   // Calcular datas baseado no período selecionado
@@ -211,7 +216,8 @@ export default function OrdersPage() {
     newStatus: string,
     reason?: string,
     equipmentKm?: Record<string, number>,
-    recommendations?: Record<string, string>
+    recommendations?: Record<string, string>,
+    passPaymentCosts?: boolean
   ) => {
     try {
       await updateStatusMutation.mutateAsync({
@@ -220,6 +226,7 @@ export default function OrdersPage() {
         pausedReason: newStatus === 'PAUSED' ? reason : undefined,
         equipmentKm,
         recommendations,
+        passPaymentCosts,
       })
       setStatusChangeOrder(null)
       setFinishData(null)
@@ -234,18 +241,29 @@ export default function OrdersPage() {
   // e pode deixar uma recomendação para o cliente
   const requestStatusChange = async (order: Order, newStatus: string) => {
     if (checkingFinish) return
-    if (newStatus === 'FINISHED' && order.services.some((s) => s.equipments?.length)) {
+    if (newStatus === 'FINISHED') {
       setCheckingFinish(true)
       try {
-        const equipments = await fetchOrderEquipmentKm(order.id)
-        if (equipments.length > 0) {
+        const [equipments, askPaymentCosts] = await Promise.all([
+          order.services.some((s) => s.equipments?.length)
+            ? fetchOrderEquipmentKm(order.id).catch((error) => {
+                // Sem a lista, segue sem pedir o km: o servidor usa o do Strava
+                console.error('Erro ao buscar km dos equipamentos:', error)
+                return [] as OrderEquipmentKm[]
+              })
+            : Promise.resolve([] as OrderEquipmentKm[]),
+          // Matriz recebe online e a OS tem valor a cobrar: pergunta se repassa as taxas do Asaas
+          !order.isVipOrder && Number(order.totalAmount) > 0
+            ? fetchOrderPaymentState(order.id)
+                .then((s) => s.gatewayActive)
+                .catch(() => false)
+            : Promise.resolve(false),
+        ])
+        if (equipments.length > 0 || askPaymentCosts) {
           setStatusChangeOrder(null)
-          setFinishData({ order, equipments })
+          setFinishData({ order, equipments, askPaymentCosts })
           return
         }
-      } catch (error) {
-        // Sem a lista, finaliza direto: o servidor usa o km do Strava
-        console.error('Erro ao buscar km dos equipamentos:', error)
       } finally {
         setCheckingFinish(false)
       }
@@ -789,8 +807,9 @@ export default function OrdersPage() {
           key={finishData.order.id}
           orderNumber={finishData.order.orderNumber}
           equipments={finishData.equipments}
-          onConfirm={(equipmentKm, recommendations) =>
-            handleStatusChange(finishData.order.id, 'FINISHED', undefined, equipmentKm, recommendations)
+          askPaymentCosts={finishData.askPaymentCosts}
+          onConfirm={(equipmentKm, recommendations, passPaymentCosts) =>
+            handleStatusChange(finishData.order.id, 'FINISHED', undefined, equipmentKm, recommendations, passPaymentCosts)
           }
           onCancel={() => setFinishData(null)}
           loading={updateStatusMutation.isPending}

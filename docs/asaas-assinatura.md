@@ -152,6 +152,23 @@ conta antiga e os clientes precisam ser recriados na conta nova (o sistema faz i
 
 É preciso que a empresa tenha um e-mail cadastrado (ou um administrador da empresa com e-mail).
 
+### 6.3.1 Taxas do Asaas repassadas ao cliente
+
+Ao salvar a chave, o sistema lê as taxas do contrato da conta Asaas da empresa (`GET /myAccount/fees`):
+Pix, cartão à vista, de 2x a 6x, de 7x a 12x e o valor fixo por cobrança do cartão. Enquanto a promoção
+do Asaas vale, usa as taxas promocionais. Não é preciso digitar nada: a aba "Pagamento da OS" mostra as
+taxas para consulta, com um exemplo de quanto fica uma OS de R$ 100,00, e o botão **"Atualizar"**. O cron
+diário também atualiza.
+
+Ao **finalizar a OS**, a opção **"Repassar as taxas do Asaas ao cliente"** vem marcada:
+
+- marcada: o valor cobrado embute a taxa da forma escolhida, calculado para que a loja receba o valor cheio
+  da OS (arredondado para cima, ao centavo). O cliente vê o total de cada opção antes de escolher;
+- desmarcada: o cliente paga só o valor da OS e a loja absorve a taxa.
+
+A pergunta só aparece quando a matriz está com o pagamento online ativo e a OS tem valor a cobrar.
+O Asaas dá alguns Pix grátis por mês; o repasse cobra a taxa do Pix mesmo assim.
+
 ### 6.4 Webhook pausado ou removido
 
 Se o Asaas pausar ou remover o webhook da empresa, aparece um aviso na linha da empresa e na aba "Pagamento da OS" das Configurações da empresa,
@@ -175,7 +192,8 @@ Regras:
 
 - Se o cliente não tiver CPF/CNPJ cadastrado, a página pede o documento antes de gerar a cobrança.
 - A cobrança vence em 3 dias.
-- Se o valor da OS mudar, a cobrança aberta é cancelada e uma nova é criada quando o cliente pagar.
+- Se o valor da OS ou o repasse das taxas mudar, a cobrança aberta é cancelada e uma nova é criada quando o
+  cliente pagar.
 - Baixa manual no balcão cancela a cobrança aberta. Se o cliente já tinha pago por ela, a cobrança fica
   registrada como paga.
 - OS reaberta depois de paga online não gera nova cobrança.
@@ -184,7 +202,7 @@ Regras:
 
 Alertas para a equipe:
 
-- valor pago diferente do valor da OS;
+- valor pago diferente do valor cobrado (o da OS, com as taxas quando repassadas);
 - pagamento em duplicidade: confira se a baixa manual não foi deste mesmo pagamento antes de estornar pelo
   painel do Asaas;
 - estorno ou contestação.

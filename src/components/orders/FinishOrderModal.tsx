@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { CheckCircle } from 'lucide-react'
-import { Button, Input, Modal, Textarea } from '@/components/ui'
+import { Button, Checkbox, Input, Modal, Textarea } from '@/components/ui'
 import type { OrderEquipmentKm } from '@/hooks/api'
 
 const RECOMMENDATION_MAX_LENGTH = 500
@@ -10,7 +10,13 @@ const RECOMMENDATION_MAX_LENGTH = 500
 interface Props {
   orderNumber: string
   equipments: OrderEquipmentKm[]
-  onConfirm: (equipmentKm: Record<string, number>, recommendations: Record<string, string>) => void
+  // Pergunta se repassa as taxas do Asaas (só quando a matriz recebe online)
+  askPaymentCosts?: boolean
+  onConfirm: (
+    equipmentKm: Record<string, number>,
+    recommendations: Record<string, string>,
+    passPaymentCosts?: boolean
+  ) => void
   onCancel: () => void
   loading: boolean
 }
@@ -19,7 +25,15 @@ interface Props {
  * Confirmação ao finalizar a OS: o km de cada bike (vem preenchido do Strava) e, se o mecânico
  * quiser, uma recomendação por equipamento que vira alerta na área do cliente.
  */
-export default function FinishOrderModal({ orderNumber, equipments, onConfirm, onCancel, loading }: Props) {
+export default function FinishOrderModal({
+  orderNumber,
+  equipments,
+  askPaymentCosts = false,
+  onConfirm,
+  onCancel,
+  loading,
+}: Props) {
+  const [passPaymentCosts, setPassPaymentCosts] = useState(true)
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       equipments.map((e) => [e.id, e.suggestedKm !== null ? String(Math.round(e.suggestedKm)) : ''])
@@ -38,17 +52,19 @@ export default function FinishOrderModal({ orderNumber, equipments, onConfirm, o
       if (values[e.id].trim() !== '' && Number.isFinite(km) && km >= 0) equipmentKm[e.id] = km
     }
     // Vai o texto de todos, inclusive vazio: apagar o campo remove a recomendação já gravada
-    onConfirm(equipmentKm, notes)
+    onConfirm(equipmentKm, notes, askPaymentCosts ? passPaymentCosts : undefined)
   }
 
   return (
     <Modal isOpen onClose={onCancel} title={`Finalizar OS #${orderNumber}`}>
       <div className="space-y-4">
-        <p className="text-sm text-gray-600">
-          {asksKm
-            ? 'Confirme a quilometragem atual. Ela fica registrada na OS e zera os componentes trocados na área do cliente.'
-            : 'Se notou algo que o cliente precisa resolver em breve, deixe uma recomendação.'}
-        </p>
+        {equipments.length > 0 && (
+          <p className="text-sm text-gray-600">
+            {asksKm
+              ? 'Confirme a quilometragem atual. Ela fica registrada na OS e zera os componentes trocados na área do cliente.'
+              : 'Se notou algo que o cliente precisa resolver em breve, deixe uma recomendação.'}
+          </p>
+        )}
 
         {equipments.map((e) => (
           <div key={e.id} className="rounded-lg border border-gray-200 p-3 sm:p-4 space-y-3">
@@ -87,6 +103,20 @@ export default function FinishOrderModal({ orderNumber, equipments, onConfirm, o
             </div>
           </div>
         ))}
+
+        {askPaymentCosts && (
+          <div className="rounded-lg border border-gray-200 p-3 sm:p-4">
+            <Checkbox
+              label="Repassar as taxas do Asaas ao cliente"
+              checked={passPaymentCosts}
+              onChange={(e) => setPassPaymentCosts(e.target.checked)}
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              Vale para o pagamento online (Pix ou cartão). Desmarcado, o cliente paga só o valor da OS e a loja
+              absorve as taxas do Asaas.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3 border-t pt-4">
           <Button variant="outline" onClick={onCancel} disabled={loading} className="w-full sm:w-auto">

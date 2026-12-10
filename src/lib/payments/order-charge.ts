@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma'
 import { isValidCpfCnpj, onlyDigits } from '@/lib/validations/document'
 import { companyAsaasClient, loadGatewayView } from '@/lib/payments/gateway'
 import type { AsaasClient } from '@/lib/asaas/client'
-import { installmentValue } from '@/lib/payments/labels'
+import { chargeTotal, installmentValue, NO_PRICING } from '@/lib/payments/labels'
 import { ASAAS_PAID_STATUSES, closeChargeWith, onlineMethod, paidAtFrom } from '@/lib/payments/close-charge'
 
 export type ChargeView = {
@@ -25,11 +25,20 @@ export type PaymentBlockState = {
   reason: 'NAO_FINALIZADA' | 'SEM_VALOR' | 'VIP' | 'GATEWAY_INATIVO' | 'PAGA' | null
   total: number
   maxInstallments: number
+  // Gateway da matriz ativo (a finalização usa para perguntar sobre o repasse)
+  gatewayActive: boolean
+  // Valor cobrado em cada forma de pagamento: OS + taxas do Asaas embutidas (se a OS repassa)
+  options: PaymentOptions
   needsDocument: boolean
   charge: ChargeView | null
   paid: { paidAt: string; method: ServiceOrderPaymentMethod | null } | null
   // Só as rotas da equipe expõem
   alerts: string[]
+}
+
+export type PaymentOptions = {
+  pix: number
+  card: { installments: number; total: number; installmentValue: number }[]
 }
 
 export type ChargeErrorCode = 'INDISPONIVEL' | 'DOCUMENTO_INVALIDO' | 'PARCELAS_INVALIDAS'
@@ -116,8 +125,16 @@ async function loadState(orderId: string, reloaded = false): Promise<{
   const alerts = payments.map((p) => p.alert).filter((a): a is string => !!a)
   let open = payments.find((p) => p.openForOrderId === orderId && p.status === 'PENDING') ?? null
 
-  // O valor da OS mudou depois da cobrança: ela não vale mais
-  if (open && order.status !== 'PAID' && cents(Number(open.value)) !== cents(total)) {
+  const gateway = await loadGatewayView(order.store.companyId)
+  // Taxas só quando a OS foi finalizada com repasse
+  const pricing = order.passPaymentCosts ? gateway.pricing : NO_PRICING
+
+  // O valor da OS (ou o repasse) mudou depois da cobrança: ela não vale mais
+  const staleCharge =
+    !!open &&
+    (cents(Number(open.baseValue ?? open.value)) !== cents(total) ||
+      cents(Number(open.value)) !== cents(chargeTotal(total, open.method, open.installmentCount, pricing)))
+  if (open && order.status !== 'PAID' && staleCharge) {
     // Já estava paga no Asaas: a OS foi baixada por ela, recalcula com o estado novo
     if ((await closeCharge(open)) && !reloaded) return loadState(orderId, true)
     open = null
@@ -126,7 +143,6 @@ async function loadState(orderId: string, reloaded = false): Promise<{
   // Cobrança já paga (ex.: OS reaberta depois do pagamento online): não cobra de novo
   const paidCharge = payments.find((p) => p.status === 'PAID') ?? null
 
-  const gateway = await loadGatewayView(order.store.companyId)
   let reason: PaymentBlockState['reason'] = null
   if (order.status === 'PAID' || paidCharge) reason = 'PAGA'
   else if (order.status !== 'FINISHED') reason = 'NAO_FINALIZADA'
@@ -143,6 +159,14 @@ async function loadState(orderId: string, reloaded = false): Promise<{
     reason,
     total,
     maxInstallments: gateway.maxInstallments,
+    gatewayActive: gateway.status === 'ATIVO',
+    options: {
+      pix: chargeTotal(total, 'PIX', 1, pricing),
+      card: Array.from({ length: Math.max(1, gateway.maxInstallments) }, (_, i) => {
+        const value = chargeTotal(total, 'CREDIT_CARD', i + 1, pricing)
+        return { installments: i + 1, total: value, installmentValue: installmentValue(value, i + 1) }
+      }),
+    },
     needsDocument: !isValidCpfCnpj(order.client.document ?? ''),
     charge: open ? toChargeView(open) : null,
     paid,
@@ -162,6 +186,7 @@ function findOrder(orderId: string) {
       totalAmount: true,
       paidAt: true,
       paymentMethod: true,
+      passPaymentCosts: true,
       store: { select: { name: true, companyId: true } },
       client: { select: { id: true, name: true, document: true, asaasCustomerId: true } },
     },
@@ -214,7 +239,8 @@ export async function createOrderCharge(
   }
   if (Object.keys(clientData).length) await prisma.client.update({ where: { id: order.client.id }, data: clientData })
 
-  const total = state.total
+  // Valor cobrado: o calculado para a opção que o cliente viu antes de escolher
+  const total = input.method === 'PIX' ? state.options.pix : state.options.card[installments - 1].total
   const created = await asaas.createPayment({
     customer: customerId,
     billingType: input.method,
@@ -246,6 +272,7 @@ export async function createOrderCharge(
         method: input.method,
         installmentCount: installments,
         value: total,
+        baseValue: state.total,
         asaasPaymentId: created.id,
         asaasInstallmentId: created.installment,
         openForOrderId: orderId,

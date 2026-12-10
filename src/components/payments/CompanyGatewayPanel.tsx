@@ -9,8 +9,22 @@ import {
   useRemoveGatewayKey,
   useGatewayWebhookAction,
   useToggleCompanyGateway,
+  useRefreshGatewayFees,
 } from '@/hooks/api'
-import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
+import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS, chargeTotal, type ChargePricing } from '@/lib/payments/labels'
+import { formatBRL } from '@/lib/billing/labels'
+
+// Taxas do Asaas mostradas para consulta (lidas da conta da matriz)
+const FEE_ROWS: { key: keyof ChargePricing; label: string; unit: '%' | 'R$' }[] = [
+  { key: 'pixFee', label: 'Pix', unit: 'R$' },
+  { key: 'cardFeePercent1x', label: 'Cartão à vista', unit: '%' },
+  { key: 'cardFeePercent2to6', label: 'Cartão 2x a 6x', unit: '%' },
+  { key: 'cardFeePercent7to12', label: 'Cartão 7x a 12x', unit: '%' },
+  { key: 'cardFeeFixed', label: 'Cartão (por cobrança)', unit: 'R$' },
+]
+
+const feeText = (v: number, unit: '%' | 'R$') =>
+  unit === 'R$' ? formatBRL(v) : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
 
 function errorText(e: unknown): string {
   if (axios.isAxiosError(e) && e.response?.data?.error) return String(e.response.data.error)
@@ -29,6 +43,7 @@ export default function CompanyGatewayPanel({ companyId }: { companyId: string }
   const remove = useRemoveGatewayKey(companyId)
   const webhook = useGatewayWebhookAction(companyId)
   const toggle = useToggleCompanyGateway()
+  const refreshFees = useRefreshGatewayFees(companyId)
   const [apiKey, setApiKey] = useState('')
   const [maxInstallments, setMaxInstallments] = useState('1')
   const [message, setMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
@@ -47,6 +62,8 @@ export default function CompanyGatewayPanel({ companyId }: { companyId: string }
   useEffect(() => {
     if (gateway) setMaxInstallments(String(gateway.maxInstallments))
   }, [gateway?.maxInstallments]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const maxN = Math.min(12, Math.max(1, Number(maxInstallments) || 1))
 
   const handleToggle = async () => {
     if (!gateway) return
@@ -160,6 +177,48 @@ export default function CompanyGatewayPanel({ companyId }: { companyId: string }
                   onChange={(e) => setMaxInstallments(e.target.value)}
                 />
               </div>
+
+              {gateway.apiKeyLast4 && (
+                <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">Taxas do Asaas desta conta</p>
+                      <p className="text-xs text-gray-500">
+                        Lidas do contrato no Asaas. Ao finalizar a OS, quem finaliza escolhe se repassa ao cliente.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={refreshFees.isPending}
+                      onClick={() => refreshFees.mutate()}
+                    >
+                      {refreshFees.isPending ? 'Atualizando...' : 'Atualizar'}
+                    </Button>
+                  </div>
+                  {gateway.feesCheckedAt ? (
+                    <>
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+                        {FEE_ROWS.map((r) => (
+                          <div key={r.key}>
+                            <dt className="text-xs text-gray-500">{r.label}</dt>
+                            <dd className="text-gray-900">{feeText(gateway.pricing[r.key], r.unit)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p className="text-xs text-gray-600">
+                        Com repasse, OS de R$ 100,00 fica: Pix {formatBRL(chargeTotal(100, 'PIX', 1, gateway.pricing))} · cartão 1x{' '}
+                        {formatBRL(chargeTotal(100, 'CREDIT_CARD', 1, gateway.pricing))}
+                        {maxN > 1 && <> · {maxN}x {formatBRL(chargeTotal(100, 'CREDIT_CARD', maxN, gateway.pricing))}</>}
+                      </p>
+                      <p className="text-xs text-gray-500">Atualizadas em {formatChecked(gateway.feesCheckedAt)}.</p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-amber-700">Taxas ainda não lidas. Clique em Atualizar.</p>
+                  )}
+                  {refreshFees.isError && <p className="text-xs text-red-700">{errorText(refreshFees.error)}</p>}
+                </div>
+              )}
             </>
           )}
 

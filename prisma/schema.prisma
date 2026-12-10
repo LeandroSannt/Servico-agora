@@ -226,6 +226,8 @@ model ServiceOrder {
   paidAt      DateTime? @map("paid_at")
   // Forma de pagamento escolhida ao marcar a OS como paga; nula nas OS anteriores
   paymentMethod ServiceOrderPaymentMethod? @map("payment_method")
+  // Decidido ao finalizar: repassa ao cliente as taxas do Asaas da matriz no pagamento online
+  passPaymentCosts Boolean @default(true) @map("pass_payment_costs")
   // Última troca de status. Nulo nas OS anteriores ao campo (a UI cai em paidAt/finishedAt/updatedAt)
   statusChangedAt DateTime? @map("status_changed_at")
   // Previsão de quando o cliente retira o equipamento. Nula nas OS anteriores ao campo
@@ -290,6 +292,14 @@ model PaymentGatewayConfig {
   webhookTokenEncrypted String? @map("webhook_token_encrypted")
   asaasWebhookId        String? @map("asaas_webhook_id")
   maxInstallments       Int     @default(1) @map("max_installments")
+  // Taxas do contrato Asaas da empresa, lidas da conta (GET /myAccount/fees); embutidas no valor
+  // cobrado quando a OS é finalizada com repasse (a loja recebe o valor cheio)
+  pixFee                Decimal @default(0) @db.Decimal(10, 2) @map("pix_fee")
+  cardFeePercent1x      Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_1x")
+  cardFeePercent2to6    Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_2to6")
+  cardFeePercent7to12   Decimal @default(0) @db.Decimal(5, 2) @map("card_fee_percent_7to12")
+  cardFeeFixed          Decimal @default(0) @db.Decimal(10, 2) @map("card_fee_fixed")
+  feesCheckedAt         DateTime? @map("fees_checked_at")
   connectedAt           DateTime? @map("connected_at")
   // Último resultado da checagem do webhook: OK, PAUSADO ou REMOVIDO
   webhookState          String?   @map("webhook_state")
@@ -310,7 +320,10 @@ model OrderPayment {
   companyId        String             @map("company_id")
   method           OrderPaymentMethod
   installmentCount Int                @default(1) @map("installment_count")
+  // Valor cobrado do cliente (com as taxas do Asaas embutidas, se a OS repassa)
   value            Decimal            @db.Decimal(10, 2)
+  // Valor da OS quando a cobrança foi criada (null nas antigas: igual a value)
+  baseValue        Decimal?           @db.Decimal(10, 2) @map("base_value")
   status           OrderPaymentStatus @default(PENDING)
 
   // 1ª parcela ou cobrança única

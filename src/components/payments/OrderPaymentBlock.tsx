@@ -9,7 +9,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, CheckCircle2, Copy, CreditCard, Link2, QrCode, RefreshCw, XCircle } from 'lucide-react'
 import { Button, Input, Select } from '@/components/ui'
 import { formatBRL } from '@/lib/billing/labels'
-import { installmentValue } from '@/lib/payments/labels'
 import {
   paymentErrorInfo,
   useCancelCharge,
@@ -70,6 +69,8 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 const box = 'rounded-lg border border-gray-200 bg-white p-3 text-gray-900'
+
+const cents = (n: number) => Math.round(n * 100)
 
 export default function OrderPaymentBlock({ source }: { source: OrderPaymentSource }) {
   const isStaff = source.kind === 'staff'
@@ -189,10 +190,13 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
     if (window.confirm('Cancelar a cobrança? O cliente não poderá mais pagar por ela.')) run(() => cancel.mutateAsync())
   }
 
-  const installmentOptions = Array.from({ length: Math.max(1, data.maxInstallments) }, (_, i) => {
-    const n = i + 1
-    return { value: String(n), label: `${n}x de ${formatBRL(installmentValue(data.total, n))}` }
-  })
+  // Valores já com as taxas do Asaas, se a OS repassa (calculados no servidor): o cliente vê antes de escolher
+  const installmentOptions = data.options.card.map((o) => ({
+    value: String(o.installments),
+    label: `${o.installments}x de ${formatBRL(o.installmentValue)} (total ${formatBRL(o.total)})`,
+  }))
+  const chosenCard = data.options.card.find((o) => String(o.installments) === installments)
+  const chosenTotal = method === 'PIX' ? data.options.pix : chosenCard?.total ?? data.total
 
   return (
     <div className="space-y-3">
@@ -232,6 +236,13 @@ export default function OrderPaymentBlock({ source }: { source: OrderPaymentSour
                 onChange={(e) => setInstallments(e.target.value)}
                 options={installmentOptions}
               />
+            )}
+
+            {cents(chosenTotal) !== cents(data.total) && (
+              <p className="text-sm text-gray-800">
+                Total {method === 'PIX' ? 'no Pix' : 'no cartão'}: <strong>{formatBRL(chosenTotal)}</strong>
+                {method === 'CREDIT_CARD' && <span className="text-gray-600"> (com taxas do cartão)</span>}
+              </p>
             )}
 
             {data.needsDocument && (

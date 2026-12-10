@@ -2,6 +2,26 @@ import { mockAsaasClient } from './mock'
 import { AsaasError } from './types'
 import type { AsaasBillingType, AsaasPayment, SubscriptionCycle } from './types'
 
+// Taxas da conta Asaas usadas no pagamento da OS (os demais campos da resposta são ignorados)
+export type AsaasAccountFees = {
+  creditCard: {
+    operationValue: number
+    oneInstallmentPercentage: number
+    upToSixInstallmentsPercentage: number
+    upToTwelveInstallmentsPercentage: number
+    discountOneInstallmentPercentage?: number | null
+    discountUpToSixInstallmentsPercentage?: number | null
+    discountUpToTwelveInstallmentsPercentage?: number | null
+    hasValidDiscount?: boolean
+    discountExpiration?: string | null
+  }
+  pix: {
+    fixedFeeValue: number | null
+    fixedFeeValueWithDiscount?: number | null
+    discountExpiration?: string | null
+  }
+}
+
 export interface AsaasClient {
   createCustomer(input: { name: string; cpfCnpj: string; email?: string; externalReference?: string }): Promise<{ id: string }>
   createSubscription(input: {
@@ -25,6 +45,8 @@ export interface AsaasClient {
   cancelPayment(paymentId: string): Promise<void>
   cancelInstallment(installmentId: string): Promise<void>
   checkAccess(): Promise<void>
+  // Taxas do contrato da conta (GET /myAccount/fees), só a parte de cobrança que usamos
+  getAccountFees(): Promise<AsaasAccountFees>
   createWebhook(input: { url: string; email: string; authToken: string }): Promise<{ id: string }>
   deleteWebhook(id: string): Promise<void>
   getWebhook(id: string): Promise<{ enabled: boolean; interrupted: boolean } | null>
@@ -214,6 +236,14 @@ export function createAsaasClient(apiKey: string, env: string | undefined): Asaa
         }
         throw e
       }
+    },
+    async getAccountFees() {
+      const r = await request<{ payment?: { creditCard?: AsaasAccountFees['creditCard']; pix?: AsaasAccountFees['pix'] } } | null>(
+        'GET',
+        '/myAccount/fees',
+      )
+      if (!r?.payment?.creditCard || !r.payment.pix) throw new AsaasError(502, ['Resposta de taxas inesperada do Asaas'])
+      return { creditCard: r.payment.creditCard, pix: r.payment.pix }
     },
     async createWebhook(input) {
       return requireId(

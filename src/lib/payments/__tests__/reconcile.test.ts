@@ -29,14 +29,14 @@ import { orderPaymentDecision, reconcileOrderPayment, syncOrderCharge } from '..
 import { AsaasError } from '@/lib/asaas/types'
 
 const pending = { status: 'PENDING' as const, value: 80 }
-const finished = { status: 'FINISHED' as const, totalAmount: 80, paidByOther: false }
+const finished = { status: 'FINISHED' as const, expectedValue: 80, paidByOther: false }
 
 describe('orderPaymentDecision', () => {
   it('confirmação em OS finalizada baixa a OS', () => {
     expect(orderPaymentDecision('PAYMENT_CONFIRMED', pending, finished, 80)).toEqual({ status: 'PAID', alert: null, markPaid: true })
   })
   it('cobrança cancelada mas paga, valor diferente do total: baixa com alerta', () => {
-    const d = orderPaymentDecision('PAYMENT_RECEIVED', { status: 'CANCELED', value: 80 }, { ...finished, totalAmount: 105.9 }, 80)
+    const d = orderPaymentDecision('PAYMENT_RECEIVED', { status: 'CANCELED', value: 80 }, { ...finished, expectedValue: 105.9 }, 80)
     expect(d).toEqual({ status: 'PAID', alert: 'VALOR_DIFERENTE', markPaid: true })
   })
   it('OS já paga por outro meio vira duplicidade, sem baixa', () => {
@@ -49,7 +49,7 @@ describe('orderPaymentDecision', () => {
   it('OS reaberta (nem finalizada nem paga) é tratada como finalizada', () => {
     const d = orderPaymentDecision('PAYMENT_CONFIRMED', pending, { ...finished, status: 'IN_PROGRESS' }, 80)
     expect(d).toEqual({ status: 'PAID', alert: null, markPaid: true })
-    const d2 = orderPaymentDecision('PAYMENT_CONFIRMED', pending, { ...finished, status: 'IN_PROGRESS', totalAmount: 90 }, 80)
+    const d2 = orderPaymentDecision('PAYMENT_CONFIRMED', pending, { ...finished, status: 'IN_PROGRESS', expectedValue: 90 }, 80)
     expect(d2).toEqual({ status: 'PAID', alert: 'VALOR_DIFERENTE', markPaid: true })
   })
   it('estorno e chargeback viram REFUNDED + ESTORNO sem mexer na OS', () => {

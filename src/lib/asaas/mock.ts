@@ -109,6 +109,19 @@ export function mockAsaasClient(): AsaasClient {
     async checkAccess() {
       log('checkAccess')
     },
+    async getAccountFees() {
+      log('getAccountFees')
+      return {
+        creditCard: {
+          operationValue: 0.49,
+          oneInstallmentPercentage: 2.99,
+          upToSixInstallmentsPercentage: 3.49,
+          upToTwelveInstallmentsPercentage: 3.99,
+          hasValidDiscount: false,
+        },
+        pix: { fixedFeeValue: 1.99 },
+      }
+    },
     async createWebhook(input) {
       log('createWebhook', { url: input.url, email: input.email })
       const id = mockId('mock_wh')

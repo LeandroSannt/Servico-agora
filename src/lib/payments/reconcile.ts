@@ -26,7 +26,8 @@ const REFUND_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYM
 export function orderPaymentDecision(
   event: string,
   payment: { status: OrderPaymentStatus; value: number },
-  order: { status: OrderStatus; totalAmount: number; paidByOther: boolean },
+  // expectedValue: o valor cobrado (OS + taxas embutidas, se repassa)
+  order: { status: OrderStatus; expectedValue: number; paidByOther: boolean },
   paidValue: number
 ): PaymentDecision {
   if (PAID_EVENTS.includes(event)) {
@@ -37,7 +38,7 @@ export function orderPaymentDecision(
     // FINISHED ou reaberta (ex.: voltou para IN_PROGRESS depois da cobrança): baixa do mesmo jeito
     return {
       status: 'PAID',
-      alert: cents(paidValue) !== cents(order.totalAmount) ? 'VALOR_DIFERENTE' : null,
+      alert: cents(paidValue) !== cents(order.expectedValue) ? 'VALOR_DIFERENTE' : null,
       markPaid: true,
     }
   }
@@ -81,7 +82,7 @@ export async function reconcileOrderPayment(
   const decision = orderPaymentDecision(
     event,
     { status: row.status, value: Number(row.value) },
-    { status: order.status, totalAmount: Number(order.totalAmount), paidByOther: order.status === 'PAID' && row.status !== 'PAID' },
+    { status: order.status, expectedValue: Number(row.value), paidByOther: order.status === 'PAID' && row.status !== 'PAID' },
     paidValue
   )
   if (!decision) return 'ok'

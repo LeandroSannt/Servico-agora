@@ -144,14 +144,22 @@ export function useUpdateOrderStatus() {
       pausedReason,
       equipmentKm,
       recommendations,
+      passPaymentCosts,
     }: {
       id: string
       status: string
       pausedReason?: string
       equipmentKm?: Record<string, number>
       recommendations?: Record<string, string>
+      passPaymentCosts?: boolean
     }) => {
-      const response = await axios.patch(`/api/orders/${id}`, { status, pausedReason, equipmentKm, recommendations })
+      const response = await axios.patch(`/api/orders/${id}`, {
+        status,
+        pausedReason,
+        equipmentKm,
+        recommendations,
+        passPaymentCosts,
+      })
       return response.data
     },
     onSuccess: (_, variables) => {

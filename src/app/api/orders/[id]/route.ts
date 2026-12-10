@@ -92,7 +92,7 @@ export async function PATCH(
     if (access.error) return access.error
     const body = await request.json()
     console.log('[API Orders PATCH] Body recebido:', body)
-    const { status, pausedReason, equipmentKm, recommendations } = updateOrderStatusSchema.parse(body)
+    const { status, pausedReason, equipmentKm, recommendations, passPaymentCosts } = updateOrderStatusSchema.parse(body)
     console.log('[API Orders PATCH] Status:', status, 'PausedReason:', pausedReason)
 
     const existingOrder = await prisma.serviceOrder.findUnique({
@@ -125,6 +125,11 @@ export async function PATCH(
     // Se está finalizando, adicionar data de conclusão
     if (status === 'FINISHED' && existingOrder.status !== 'FINISHED') {
       updateData.finishedAt = new Date()
+    }
+
+    // Repasse das taxas do Asaas no pagamento online, escolhido na finalização
+    if (status === 'FINISHED' && passPaymentCosts !== undefined) {
+      updateData.passPaymentCosts = passPaymentCosts
     }
 
     // Se está pausado, salvar o motivo

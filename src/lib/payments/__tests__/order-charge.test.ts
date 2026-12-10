@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { NO_PRICING } from '@/lib/payments/labels'
 
 const m = vi.hoisted(() => ({
   orderFind: vi.fn(),
@@ -53,6 +54,7 @@ function order(over: Record<string, unknown> = {}) {
     totalAmount: 80,
     paidAt: null,
     paymentMethod: null,
+    passPaymentCosts: true,
     store: { name: 'Loja Centro', companyId: 'c1' },
     client: { id: 'cl1', name: 'Ana', document: VALID_CPF, asaasCustomerId: 'cus_1' },
     ...over,
@@ -87,7 +89,7 @@ beforeEach(() => {
   m.orderFind.mockResolvedValue(order())
   m.payFindMany.mockResolvedValue([])
   m.payFindFirst.mockResolvedValue(null)
-  m.loadGatewayView.mockResolvedValue({ status: 'ATIVO', maxInstallments: 3 })
+  m.loadGatewayView.mockResolvedValue({ status: 'ATIVO', maxInstallments: 3, pricing: NO_PRICING })
   m.companyAsaasClient.mockResolvedValue(m.asaas)
   m.asaas.createCustomer.mockResolvedValue({ id: 'cus_new' })
   m.asaas.createPayment.mockResolvedValue({ id: 'pay_new', installment: null, invoiceUrl: 'https://asaas/i/new' })
@@ -110,7 +112,7 @@ describe('paymentBlockState', () => {
     m.orderFind.mockResolvedValue(order({ totalAmount: 0 }))
     expect((await paymentBlockState('o1')).reason).toBe('SEM_VALOR')
     m.orderFind.mockResolvedValue(order())
-    m.loadGatewayView.mockResolvedValue({ status: 'AGUARDANDO_CHAVE', maxInstallments: 3 })
+    m.loadGatewayView.mockResolvedValue({ status: 'AGUARDANDO_CHAVE', maxInstallments: 3, pricing: NO_PRICING })
     expect((await paymentBlockState('o1')).reason).toBe('GATEWAY_INATIVO')
   })
 
@@ -209,6 +211,58 @@ describe('createOrderCharge', () => {
       asaasPaymentId: 'pay_new',
     })
     expect(v.pixPayload).toBe('PAYLOAD')
+  })
+
+  it('cartão com taxa repassada: cobra o valor calculado e guarda o valor da OS', async () => {
+    m.loadGatewayView.mockResolvedValue({
+      status: 'ATIVO',
+      maxInstallments: 3,
+      pricing: { ...NO_PRICING, cardFeePercent2to6: 3.49, cardFeeFixed: 0.49 },
+    })
+    m.asaas.createPayment.mockResolvedValue({ id: 'pay_c1', installment: 'ins_1', invoiceUrl: 'u' })
+    const s = await paymentBlockState('o1')
+    // 80 com 3,49% + R$ 0,49 embutidos = 83,41 (a loja recebe pelo menos 80)
+    expect(s.options.card[2]).toEqual({ installments: 3, total: 83.41, installmentValue: 27.8 })
+    expect(s.options.pix).toBe(80)
+    await createOrderCharge('o1', { method: 'CREDIT_CARD', installments: 3 })
+    expect(m.asaas.createPayment.mock.calls[0][0]).toMatchObject({ installmentCount: 3, totalValue: 83.41 })
+    expect(m.payCreate.mock.calls[0][0].data).toMatchObject({ value: 83.41, baseValue: 80 })
+  })
+
+  it('OS finalizada sem repasse: cobra só o valor da OS mesmo com taxas lidas', async () => {
+    m.loadGatewayView.mockResolvedValue({
+      status: 'ATIVO',
+      maxInstallments: 3,
+      pricing: { ...NO_PRICING, pixFee: 1.99, cardFeePercent2to6: 3.49 },
+    })
+    m.orderFind.mockResolvedValue(order({ passPaymentCosts: false }))
+    const s = await paymentBlockState('o1')
+    expect(s.options.pix).toBe(80)
+    expect(s.options.card[2]).toEqual({ installments: 3, total: 80, installmentValue: 26.66 })
+  })
+
+  it('repasse mudou depois da cobrança: cancela a aberta', async () => {
+    m.loadGatewayView.mockResolvedValue({
+      status: 'ATIVO',
+      maxInstallments: 3,
+      pricing: { ...NO_PRICING, cardFeePercent2to6: 5.66 },
+    })
+    m.orderFind.mockResolvedValue(order({ passPaymentCosts: false }))
+    m.payFindMany.mockResolvedValue([pay({ method: 'CREDIT_CARD', installmentCount: 3, value: 84.8, baseValue: 80 })])
+    const s = await paymentBlockState('o1')
+    expect(s.charge).toBeNull()
+  })
+
+  it('cobrança com taxa embutida não é tratada como valor da OS alterado', async () => {
+    m.loadGatewayView.mockResolvedValue({
+      status: 'ATIVO',
+      maxInstallments: 3,
+      pricing: { ...NO_PRICING, pixFee: 8.38 },
+    })
+    m.payFindMany.mockResolvedValue([pay({ value: 88.38, baseValue: 80 })])
+    const s = await paymentBlockState('o1')
+    expect(s.charge?.value).toBe(88.38)
+    expect(m.asaas.cancelPayment).not.toHaveBeenCalled()
   })
 
   it('cliente já cadastrado no Asaas não é recriado nem tem documento sobrescrito', async () => {

@@ -36,6 +36,16 @@ export function useRemoveGatewayKey(companyId?: string) {
   })
 }
 
+// Lê de novo as taxas do contrato Asaas da empresa
+export function useRefreshGatewayFees(companyId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      (await axios.post<PaymentGatewayView>('/api/payments/gateway/fees', {}, { params: { companyId } })).data,
+    onSuccess: (data) => qc.setQueryData(key(companyId), data),
+  })
+}
+
 // Confere (check) ou reativa (reactivate) o webhook no Asaas
 export function useGatewayWebhookAction(companyId?: string) {
   const qc = useQueryClient()

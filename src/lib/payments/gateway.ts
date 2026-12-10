@@ -9,6 +9,7 @@ import { closeChargeWith } from '@/lib/payments/close-charge'
 
 import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
 import type { GatewayStatus, WebhookState } from '@/lib/payments/labels'
+import { NO_PRICING, feesToPricing, type ChargePricing } from '@/lib/payments/labels'
 
 export { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS }
 export type { GatewayStatus, WebhookState }
@@ -18,6 +19,9 @@ export type GatewayView = {
   enabled: boolean
   apiKeyLast4: string | null
   maxInstallments: number
+  // Taxas do Asaas da conta da matriz (embutidas quando a OS repassa) e quando foram lidas
+  pricing: ChargePricing
+  feesCheckedAt: string | null
   connectedAt: string | null
   webhookState: WebhookState | null
   webhookCheckedAt: string | null
@@ -37,6 +41,8 @@ export class GatewayInputError extends Error {
   }
 }
 
+type Decimalish = number | { toString(): string }
+
 type ConfigRow = {
   enabled: boolean
   apiKeyEncrypted: string | null
@@ -45,6 +51,12 @@ type ConfigRow = {
   asaasWebhookId: string | null
   maxInstallments: number
   connectedAt: Date | null
+  pixFee?: Decimalish
+  cardFeePercent1x?: Decimalish
+  cardFeePercent2to6?: Decimalish
+  cardFeePercent7to12?: Decimalish
+  cardFeeFixed?: Decimalish
+  feesCheckedAt?: Date | null
   webhookState: string | null
   webhookCheckedAt: Date | null
 }
@@ -63,12 +75,26 @@ export function webhookStateFrom(w: { enabled: boolean; interrupted: boolean } |
   return 'OK'
 }
 
+const PRICING_KEYS = Object.keys(NO_PRICING) as (keyof ChargePricing)[]
+
+// Taxas do Asaas da matriz (zero enquanto não lidas)
+export function pricingFrom(cfg: Partial<Record<keyof ChargePricing, Decimalish | null>> | null): ChargePricing {
+  const out = { ...NO_PRICING }
+  for (const k of PRICING_KEYS) {
+    const v = cfg?.[k]
+    out[k] = v === null || v === undefined ? 0 : Number(v)
+  }
+  return out
+}
+
 function toView(cfg: ConfigRow | null): GatewayView {
   return {
     status: gatewayStatus(cfg),
     enabled: cfg?.enabled ?? false,
     apiKeyLast4: cfg?.apiKeyLast4 ?? null,
     maxInstallments: cfg?.maxInstallments ?? 1,
+    pricing: pricingFrom(cfg),
+    feesCheckedAt: cfg?.feesCheckedAt ? cfg.feesCheckedAt.toISOString() : null,
     connectedAt: cfg?.connectedAt ? cfg.connectedAt.toISOString() : null,
     webhookState: (cfg?.webhookState as WebhookState | null) ?? null,
     webhookCheckedAt: cfg?.webhookCheckedAt ? cfg.webhookCheckedAt.toISOString() : null,
@@ -217,6 +243,24 @@ export async function connectGatewayKey(
     // O webhook antigo pode estar em outra conta Asaas (chave trocada): é só uma limpeza.
     await tryDeleteWebhook(oldKey ? clientFor(oldKey) : client, cfg.asaasWebhookId, companyId)
   }
+  // Taxas da conta nova: sem elas a cobrança sai sem taxa embutida, então só registra a falha
+  try {
+    return await refreshGatewayFees(companyId, client)
+  } catch (e) {
+    console.error(`[gateway] falha ao ler as taxas do Asaas da empresa ${companyId} (status ${errStatus(e)})`)
+    return toView(updated)
+  }
+}
+
+// Lê as taxas do contrato Asaas da matriz e guarda (usadas quando a OS repassa as taxas ao cliente)
+export async function refreshGatewayFees(companyId: string, client?: AsaasClient | null): Promise<GatewayView> {
+  const asaas = client ?? (await companyAsaasClient(companyId))
+  if (!asaas) throw new GatewayNotEnabledError()
+  const pricing = feesToPricing(await asaas.getAccountFees())
+  const updated = await prisma.paymentGatewayConfig.update({
+    where: { companyId },
+    data: { ...pricing, feesCheckedAt: new Date() },
+  })
   return toView(updated)
 }
 
@@ -297,6 +341,10 @@ export async function checkAllGatewayWebhooks(): Promise<{ checked: number; paus
     try {
       const view = await checkGatewayWebhook(companyId)
       checked++
+      // Aproveita a checagem diária para atualizar as taxas (promoções do Asaas vencem)
+      await refreshGatewayFees(companyId).catch((e) =>
+        console.error(`[gateway] falha ao atualizar taxas da empresa ${companyId} (status ${errStatus(e)})`)
+      )
       if (view.webhookState === 'PAUSADO' || view.webhookState === 'REMOVIDO') paused++
     } catch (e) {
       console.error(`[gateway] falha ao checar webhook da empresa ${companyId} (status ${errStatus(e)})`)

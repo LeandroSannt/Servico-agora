@@ -61,3 +61,9 @@ export function useSyncCharge(orderId: string) {
     },
   })
 }
+
+// Situação do pagamento online de uma OS (equipe), fora do react-query: a finalização usa para
+// saber se a matriz recebe online e perguntar se repassa as taxas do Asaas
+export async function fetchOrderPaymentState(orderId: string): Promise<PaymentBlockState> {
+  return (await axios.get<PaymentBlockState>(`/api/orders/${orderId}/payment`)).data
+}
