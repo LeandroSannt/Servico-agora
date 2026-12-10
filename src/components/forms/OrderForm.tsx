@@ -558,6 +558,7 @@ export default function OrderForm({ order, onSuccess, onCancel }: OrderFormProps
                     }}
                     onSearch={setClientSearch}
                     loading={clientsFetching}
+                    dropdownAlign="right"
                   />
                 )}
               />
