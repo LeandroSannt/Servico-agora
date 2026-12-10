@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from 'next-auth'
+import { HOME_AFTER_LOGIN } from './post-login-path'
 
 // Esta configuração é usada pelo middleware (Edge Runtime)
 // Não pode usar Prisma ou bcrypt aqui
@@ -55,7 +56,7 @@ export const authConfig: NextAuthConfig = {
       }
 
       if (isLoggedIn && nextUrl.pathname === '/login') {
-        return Response.redirect(new URL('/', nextUrl.origin))
+        return Response.redirect(new URL(HOME_AFTER_LOGIN, nextUrl.origin))
       }
 
       // Verificar rotas de SUPER_ADMIN

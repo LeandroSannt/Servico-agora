@@ -7,6 +7,7 @@ import { orderDateFromInput } from '@/lib/order-date'
 import { requireAuth, getCompanyFilter } from '@/lib/auth-utils'
 import { sendOrderStatusWhatsApp } from '@/lib/whatsapp'
 import { parseStatusFilter } from '@/lib/orders/status-filter'
+import { canSellPackages, loadSellablePackages, createPackageSales, saleLines, packageSaleErrorResponse } from '@/lib/packages/order-sales'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
 import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
 import { canSeeValues } from '@/lib/values-visibility'
@@ -14,8 +15,9 @@ import { packageUsageInputError, packageErrorResponse, ORDER_TRANSACTION_OPTIONS
 import { lockAndValidateOrderEquipments } from '@/lib/equipments/lock'
 import { equipmentErrorResponse } from '@/lib/equipments/errors'
 import { orderTotalFor } from '@/lib/vip'
-import { resolveOrderProducts, ProductAccessError } from '@/lib/products/order-products'
+import { createOrderProducts, ProductAccessError } from '@/lib/products/order-products'
 import { pagedSegments } from '@/lib/orders/pickup'
+import { orderSearchWhere } from '@/lib/orders/search'
 
 // GET /api/orders - Listar ordens de serviço
 export async function GET(request: NextRequest) {
@@ -64,12 +66,9 @@ export async function GET(request: NextRequest) {
       where.clientId = clientId
     }
 
-    if (search) {
-      where.OR = [
-        { orderNumber: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-        { client: { name: { contains: search, mode: 'insensitive' } } },
-      ]
+    const searchWhere = orderSearchWhere(search)
+    if (searchWhere) {
+      where.OR = searchWhere.OR
     }
 
     // Filtro por período
@@ -231,6 +230,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Pacotes vendidos na OS: só quem vende pacote; preço e loja conferidos no banco
+    const addPackageIds = validatedData.packageSales?.addPackageIds ?? []
+    if (addPackageIds.length > 0 && !canSellPackages(user!.role)) {
+      return NextResponse.json({ error: 'Você não tem permissão para vender pacotes' }, { status: 403 })
+    }
+    const packagesToSell = await loadSellablePackages(store.companyId, addPackageIds)
+
     // Gerar número da ordem
     const orderNumber = generateOrderNumber()
 
@@ -239,7 +245,11 @@ export async function POST(request: NextRequest) {
     // Desconto só por quem vê valores (o Funcionário não tem o campo)
     const discountPercent = canSeeValues(user!.role) ? (validatedData.discountPercent ?? 0) : 0
     const totalAmount = orderTotalFor(
-      computeOrderTotal(validatedData.services, validatedData.products, discountPercent),
+      computeOrderTotal(
+        validatedData.services,
+        [...validatedData.products, ...saleLines(packagesToSell.map((p) => p.price))],
+        discountPercent
+      ),
       isVipOrder
     )
 
@@ -263,20 +273,26 @@ export async function POST(request: NextRequest) {
       })
       await lockAndValidateOrderEquipments(tx, {
         clientId: validatedData.clientId,
-        items: validatedData.services,
+        items: [...validatedData.services, ...validatedData.products],
+      })
+      // Antes dos itens: o pacote vendido já tem saldo para ser usado nesta mesma OS
+      await createPackageSales(tx, {
+        orderId: created.id,
+        clientId: validatedData.clientId,
+        sellerId: user!.id,
+        packages: packagesToSell,
       })
       await createOrderItemsWithPackages(tx, {
         orderId: created.id,
         clientId: validatedData.clientId,
         items: validatedData.services,
       })
-      const resolved = await resolveOrderProducts(tx, { storeId: store.id, companyId: store.companyId }, validatedData.products)
-      for (const p of resolved) {
-        // Um a um: a ordem de exibição é createdAt+id, como nos itens de serviço
-        await tx.orderProduct.create({
-          data: { orderId: created.id, name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, productId: p.productId },
-        })
-      }
+      await createOrderProducts(tx, {
+        orderId: created.id,
+        storeId: store.id,
+        companyId: store.companyId,
+        products: validatedData.products,
+      })
       return tx.serviceOrder.findUniqueOrThrow({
         where: { id: created.id },
         include: {
@@ -338,7 +354,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(order, { status: 201 })
   } catch (error) {
     console.error('Erro ao criar ordem:', error)
-    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error)
+    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error) ?? packageSaleErrorResponse(error)
     if (mapped) return mapped
     if (error instanceof ProductAccessError) return NextResponse.json({ error: error.message }, { status: 400 })
     if (error instanceof Error && error.name === 'ZodError') {

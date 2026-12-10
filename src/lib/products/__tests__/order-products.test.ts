@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { resolveOrderProducts, ProductAccessError } from '../order-products'
+import { resolveOrderProducts, createOrderProducts, ProductAccessError } from '../order-products'
 
 const base = { name: 'Filtro', quantity: 1, unitPrice: 10 }
 const os = { storeId: 's1', companyId: 'c1' }
@@ -16,7 +16,7 @@ function fakeTx(found: string[] = []) {
 describe('resolveOrderProducts', () => {
   it('mantém avulso sem vínculo', async () => {
     const tx = fakeTx()
-    expect(await resolveOrderProducts(tx as never, os, [base])).toEqual([{ ...base, productId: null }])
+    expect(await resolveOrderProducts(tx as never, os, [base])).toEqual([{ ...base, productId: null, equipmentIds: [] }])
     expect(tx.product.create).not.toHaveBeenCalled()
   })
   it('vincula produto de qualquer loja da empresa da OS', async () => {
@@ -36,5 +36,35 @@ describe('resolveOrderProducts', () => {
     const r = await resolveOrderProducts(tx as never, os, [{ ...base, saveToCatalog: true }])
     expect(tx.product.create).toHaveBeenCalledWith({ data: { name: 'Filtro', price: 10, storeId: 's1' } })
     expect(r[0].productId).toBe('new-Filtro')
+  })
+})
+
+describe('createOrderProducts', () => {
+  function txWithOrderProduct() {
+    return { ...fakeTx(), orderProduct: { create: vi.fn(async () => ({})) } }
+  }
+
+  it('grava cada produto com os equipamentos para os quais foi vendido', async () => {
+    const tx = txWithOrderProduct()
+    await createOrderProducts(tx as never, {
+      orderId: 'o1',
+      storeId: 's1',
+      companyId: 'c1',
+      products: [{ ...base, equipmentIds: ['e1', 'e2'] }, { ...base, name: 'Câmara' }],
+    })
+    expect(tx.orderProduct.create).toHaveBeenCalledTimes(2)
+    expect(tx.orderProduct.create).toHaveBeenNthCalledWith(1, {
+      data: {
+        orderId: 'o1',
+        name: 'Filtro',
+        quantity: 1,
+        unitPrice: 10,
+        productId: null,
+        equipments: { create: [{ equipmentId: 'e1' }, { equipmentId: 'e2' }] },
+      },
+    })
+    expect(tx.orderProduct.create).toHaveBeenNthCalledWith(2, {
+      data: { orderId: 'o1', name: 'Câmara', quantity: 1, unitPrice: 10, productId: null, equipments: undefined },
+    })
   })
 })

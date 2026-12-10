@@ -8,6 +8,7 @@ import {
   type UseFormSetValue,
   type UseFormWatch,
 } from 'react-hook-form'
+import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button, Input, SearchSelect, Checkbox } from '@/components/ui'
 import { useProducts } from '@/hooks/api'
@@ -22,10 +23,21 @@ interface Props {
   setValue: UseFormSetValue<ServiceOrderFormData>
   /** false para o Funcionário: esconde preços (o preço do catálogo / já gravado segue no envio) */
   showValues?: boolean
+  /** Seletor de equipamentos da linha (o OrderForm conhece os equipamentos do cliente). */
+  renderEquipmentPicker?: (index: number) => ReactNode
 }
 
 /** Produtos da OS: do catálogo da loja ou avulsos. O total é calculado pelo OrderForm. */
-export default function OrderProductsSection({ control, register, errors, storeId, watch, setValue, showValues = true }: Props) {
+export default function OrderProductsSection({
+  control,
+  register,
+  errors,
+  storeId,
+  watch,
+  setValue,
+  showValues = true,
+  renderEquipmentPicker,
+}: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'products' })
   const { data: catalogData, isLoading: catalogLoading } = useProducts({ forStoreId: storeId || undefined, active: true, limit: 100 })
   const catalog = storeId ? catalogData?.data ?? [] : []
@@ -39,7 +51,7 @@ export default function OrderProductsSection({ control, register, errors, storeI
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => append({ name: '', quantity: 1, unitPrice: 0, saveToCatalog: false })}
+          onClick={() => append({ name: '', quantity: 1, unitPrice: 0, saveToCatalog: false, equipmentIds: [] })}
         >
           <Plus className="h-4 w-4 mr-1" />
           Adicionar Produto
@@ -140,6 +152,7 @@ export default function OrderProductsSection({ control, register, errors, storeI
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
+              {renderEquipmentPicker && <div className="col-span-12">{renderEquipmentPicker(index)}</div>}
             </div>
           ))}
         </div>

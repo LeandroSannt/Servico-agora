@@ -23,7 +23,7 @@ interface Props {
 export default function ClientEquipmentsModal({ client, onClose }: Props) {
   return (
     <Modal isOpen={!!client} onClose={onClose} title={`Equipamentos — ${client?.name ?? ''}`} size="lg">
-      {client && <Content key={client.id} clientId={client.id} />}
+      {client && <ClientEquipmentsManager key={client.id} clientId={client.id} />}
     </Modal>
   )
 }
@@ -31,7 +31,8 @@ export default function ClientEquipmentsModal({ client, onClose }: Props) {
 const errorMessage = (e: unknown, fallback: string) =>
   (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback
 
-function Content({ clientId }: { clientId: string }) {
+/** Lista com cadastro, edição, exclusão/arquivamento e reativação (modal e detalhe do cliente). */
+export function ClientEquipmentsManager({ clientId }: { clientId: string }) {
   const [showArchived, setShowArchived] = useState(false)
   const { data: equipments = [], isLoading, isError, refetch } = useClientEquipments(clientId, { includeArchived: showArchived })
   const create = useCreateEquipment(clientId)
@@ -102,16 +103,18 @@ function Content({ clientId }: { clientId: string }) {
   }
 
   const onRemove = async (e: Equipment) => {
-    if (!window.confirm(`Remover "${e.name}"?`)) return
+    if (!window.confirm(`Excluir o equipamento "${e.name}"?
+
+Se ele já foi usado em alguma OS, será arquivado para manter o histórico.`)) return
     try {
       const { archived } = await remove.mutateAsync(e.id)
       setNotice(
         archived
           ? `"${e.name}" já foi usado em OS e foi arquivado: não aparece em novas OS, mas continua no histórico.`
-          : `"${e.name}" removido.`
+          : `"${e.name}" excluído.`
       )
     } catch (err) {
-      setNotice(errorMessage(err, 'Erro ao remover equipamento'), 'error')
+      setNotice(errorMessage(err, 'Erro ao excluir equipamento'), 'error')
     }
   }
 
@@ -245,7 +248,7 @@ function Content({ clientId }: { clientId: string }) {
                     <Button type="button" variant="ghost" size="icon" title="Editar" aria-label={`Editar ${e.name}`} onClick={() => openEdit(e)}>
                       <Pencil className="w-4 h-4" />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" title="Remover" aria-label={`Remover ${e.name}`} disabled={busy || e.id === editing} onClick={() => onRemove(e)}>
+                    <Button type="button" variant="ghost" size="icon" title="Excluir" aria-label={`Excluir ${e.name}`} disabled={busy || e.id === editing} onClick={() => onRemove(e)}>
                       <Trash2 className="w-4 h-4 text-red-500" />
                     </Button>
                   </>

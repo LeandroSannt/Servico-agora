@@ -4,11 +4,12 @@ import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Button, Input } from '@/components/ui'
 import { LogIn, AlertCircle } from 'lucide-react'
+import { postLoginPath } from '@/lib/post-login-path'
 
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const callbackUrl = searchParams.get('callbackUrl') || '/'
+  const callbackUrl = searchParams.get('callbackUrl')
   const errorParam = searchParams.get('error')
 
   const [email, setEmail] = useState('')
@@ -47,7 +48,7 @@ function LoginForm() {
       if (result?.error) {
         setErrorMessage('Erro ao criar sessão. Tente novamente.')
       } else {
-        router.push(callbackUrl)
+        router.push(postLoginPath(callbackUrl, window.location.origin))
         router.refresh()
       }
     } catch {

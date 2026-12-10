@@ -17,6 +17,8 @@ export interface ReceiptProductInput {
   name: string
   quantity: number
   unitPrice: number | string
+  /** Equipamentos para os quais o produto foi vendido. */
+  equipments?: { equipment: { id: string; name: string } }[] | null
 }
 
 export interface ReceiptLine {
@@ -26,7 +28,7 @@ export interface ReceiptLine {
   detail: string
   /** Valor cobrado na linha (o que o pacote cobre não entra). */
   amount: number
-  /** Nomes dos equipamentos do serviço (vazio em produtos e serviços sem equipamento). */
+  /** Nomes dos equipamentos do serviço ou produto (vazio quando não há). */
   equipments: string[]
 }
 
@@ -69,7 +71,8 @@ export function buildReceiptLines(
 
   const productLines = products.map((p): ReceiptLine => {
     const unit = Number(p.unitPrice)
-    return { key: `p-${p.id}`, name: p.name, detail: unitDetail(p.quantity, unit), amount: unit * p.quantity, equipments: [] }
+    const equipments = (p.equipments ?? []).map((e) => e.equipment.name)
+    return { key: `p-${p.id}`, name: p.name, detail: unitDetail(p.quantity, unit), amount: unit * p.quantity, equipments }
   })
 
   return [...serviceLines, ...productLines]
