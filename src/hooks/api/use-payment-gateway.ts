@@ -18,7 +18,10 @@ export function useSaveGatewayKey(companyId?: string) {
   return useMutation({
     mutationFn: async (input: { apiKey?: string; maxInstallments: number }) =>
       (await axios.put<PaymentGatewayView>('/api/payments/gateway', input, { params: { companyId } })).data,
-    onSuccess: (data) => qc.setQueryData(key(companyId), data),
+    onSuccess: (data) => {
+      qc.setQueryData(key(companyId), data)
+      qc.invalidateQueries({ queryKey: ['companies'] })
+    },
   })
 }
 
@@ -26,7 +29,10 @@ export function useRemoveGatewayKey(companyId?: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async () => (await axios.delete<PaymentGatewayView>('/api/payments/gateway', { params: { companyId } })).data,
-    onSuccess: (data) => qc.setQueryData(key(companyId), data),
+    onSuccess: (data) => {
+      qc.setQueryData(key(companyId), data)
+      qc.invalidateQueries({ queryKey: ['companies'] })
+    },
   })
 }
 

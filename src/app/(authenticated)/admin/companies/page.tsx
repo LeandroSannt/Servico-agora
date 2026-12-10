@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Building2, Edit, Trash2, MoreVertical, CreditCard } from 'lucide-react'
+import { Plus, Search, Building2, Edit, Trash2, MoreVertical, CreditCard, Wallet } from 'lucide-react'
 import { Button, Input, Badge, EmptyState, Modal, Select } from '@/components/ui'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
@@ -15,6 +15,7 @@ import {
   type CompanyGateway,
 } from '@/hooks/api'
 import { formatCNPJ, formatPhone } from '@/lib/utils'
+import CompanyGatewayModal from '@/components/payments/CompanyGatewayModal'
 import SubscriptionDetailModal, { SituationBadge, valueText } from '@/components/billing/SubscriptionDetailModal'
 import { SITUATION_LABELS } from '@/lib/billing/labels'
 import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
@@ -44,10 +45,12 @@ function GatewayCell({
   companyId,
   gateway,
   compact = false,
+  onConfigure,
 }: {
   companyId: string
   gateway?: CompanyGateway
   compact?: boolean
+  onConfigure: () => void
 }) {
   const toggle = useToggleCompanyGateway()
   const reactivate = useGatewayWebhookAction(companyId)
@@ -72,6 +75,13 @@ function GatewayCell({
           {compact ? GATEWAY_SHORT_LABELS[gateway.status] : GATEWAY_STATUS_LABELS[gateway.status]}
         </span>
       </div>
+      <button
+        type="button"
+        onClick={onConfigure}
+        className="text-xs font-medium text-blue-700 hover:underline"
+      >
+        {gateway.status === 'AGUARDANDO_CHAVE' ? 'Colocar a chave' : 'Configurar'}
+      </button>
       {toggle.isError && <p className="text-xs text-red-700">Não foi possível alterar</p>}
       {broken && gateway.webhookState && (
         <p className="text-xs text-red-700">
@@ -140,6 +150,7 @@ export default function CompaniesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [billingStatus, setBillingStatus] = useState('')
   const [subscriptionCompanyId, setSubscriptionCompanyId] = useState<string | null>(null)
+  const [gatewayCompany, setGatewayCompany] = useState<{ id: string; name: string } | null>(null)
 
   const { data: companiesData, isLoading: loading } = useCompanies({ search, limit: 50, billingStatus })
   const deleteMutation = useDeleteCompany()
@@ -221,6 +232,16 @@ export default function CompaniesPage() {
                 </button>
                 <button
                   onClick={() => {
+                    setGatewayCompany({ id: company.id, name: company.name })
+                    setOpenActionsId(null)
+                  }}
+                  className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                >
+                  <Wallet className="h-4 w-4" />
+                  Pagamento da OS
+                </button>
+                <button
+                  onClick={() => {
                     setDeleteConfirm(company.id)
                     setOpenActionsId(null)
                   }}
@@ -259,7 +280,11 @@ export default function CompaniesPage() {
 
       <div className="rounded-lg border border-gray-200 px-3 py-2">
         <p className="mb-1 text-xs text-gray-500">Pagamento da OS</p>
-        <GatewayCell companyId={company.id} gateway={company.gateway} />
+        <GatewayCell
+          companyId={company.id}
+          gateway={company.gateway}
+          onConfigure={() => setGatewayCompany({ id: company.id, name: company.name })}
+        />
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t">
@@ -410,7 +435,12 @@ export default function CompaniesPage() {
                         </button>
                         <div className="mt-2 border-t border-gray-100 pt-2">
                           <p className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Pagamento da OS</p>
-                          <GatewayCell companyId={company.id} gateway={company.gateway} compact />
+                          <GatewayCell
+                            companyId={company.id}
+                            gateway={company.gateway}
+                            compact
+                            onConfigure={() => setGatewayCompany({ id: company.id, name: company.name })}
+                          />
                         </div>
                       </TableCell>
                       <TableCell>
@@ -467,6 +497,16 @@ export default function CompaniesPage() {
           key={subscriptionCompanyId}
           companyId={subscriptionCompanyId}
           onClose={() => setSubscriptionCompanyId(null)}
+        />
+      )}
+
+      {/* Pagamento da OS da empresa (chave do Asaas) */}
+      {gatewayCompany && (
+        <CompanyGatewayModal
+          key={gatewayCompany.id}
+          companyId={gatewayCompany.id}
+          companyName={gatewayCompany.name}
+          onClose={() => setGatewayCompany(null)}
         />
       )}
 
