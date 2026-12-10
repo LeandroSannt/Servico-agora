@@ -7,6 +7,7 @@ import { orderDateFromInput } from '@/lib/order-date'
 import { requireAuth, getCompanyFilter } from '@/lib/auth-utils'
 import { sendOrderStatusWhatsApp } from '@/lib/whatsapp'
 import { parseStatusFilter } from '@/lib/orders/status-filter'
+import { canSellPackages, loadSellablePackages, createPackageSales, saleLines, packageSaleErrorResponse } from '@/lib/packages/order-sales'
 import { createOrderItemsWithPackages, computeOrderTotal } from '@/lib/packages/consume'
 import { orderServicesInclude, orderProductsInclude, displayServiceName, chargedPrice } from '@/lib/packages/order-include'
 import { canSeeValues } from '@/lib/values-visibility'
@@ -228,6 +229,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Pacotes vendidos na OS: só quem vende pacote; preço e loja conferidos no banco
+    const addPackageIds = validatedData.packageSales?.addPackageIds ?? []
+    if (addPackageIds.length > 0 && !canSellPackages(user!.role)) {
+      return NextResponse.json({ error: 'Você não tem permissão para vender pacotes' }, { status: 403 })
+    }
+    const packagesToSell = await loadSellablePackages(validatedData.storeId, addPackageIds)
+
     // Gerar número da ordem
     const orderNumber = generateOrderNumber()
 
@@ -236,7 +244,11 @@ export async function POST(request: NextRequest) {
     // Desconto só por quem vê valores (o Funcionário não tem o campo)
     const discountPercent = canSeeValues(user!.role) ? (validatedData.discountPercent ?? 0) : 0
     const totalAmount = orderTotalFor(
-      computeOrderTotal(validatedData.services, validatedData.products, discountPercent),
+      computeOrderTotal(
+        validatedData.services,
+        [...validatedData.products, ...saleLines(packagesToSell.map((p) => p.price))],
+        discountPercent
+      ),
       isVipOrder
     )
 
@@ -261,6 +273,13 @@ export async function POST(request: NextRequest) {
       await lockAndValidateOrderEquipments(tx, {
         clientId: validatedData.clientId,
         items: [...validatedData.services, ...validatedData.products],
+      })
+      // Antes dos itens: o pacote vendido já tem saldo para ser usado nesta mesma OS
+      await createPackageSales(tx, {
+        orderId: created.id,
+        clientId: validatedData.clientId,
+        sellerId: user!.id,
+        packages: packagesToSell,
       })
       await createOrderItemsWithPackages(tx, {
         orderId: created.id,
@@ -329,7 +348,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(order, { status: 201 })
   } catch (error) {
     console.error('Erro ao criar ordem:', error)
-    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error)
+    const mapped = packageErrorResponse(error) ?? equipmentErrorResponse(error) ?? packageSaleErrorResponse(error)
     if (mapped) return mapped
     if (error instanceof ProductAccessError) return NextResponse.json({ error: error.message }, { status: 400 })
     if (error instanceof Error && error.name === 'ZodError') {

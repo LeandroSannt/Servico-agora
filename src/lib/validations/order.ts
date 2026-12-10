@@ -81,10 +81,25 @@ export const serviceOrderSchema = z
     discountPercent: discountPercentSchema.optional(),
     // Obrigatória na criação (checada no POST); a edição ignora: muda pelo detalhe da OS, com motivo
     pickupAt: pickupAtSchema.optional(),
+    // Pacotes vendidos na OS. Ausente: não mexe nas vendas já gravadas. keepIds = vendas desta
+    // OS que continuam (as demais são desfeitas); addPackageIds = pacotes a vender (pode repetir)
+    packageSales: z
+      .object({
+        keepIds: z.array(z.string().min(1)).max(50).default([]),
+        addPackageIds: z.array(z.string().min(1)).max(20).default([]),
+      })
+      .optional(),
   })
   // path em services: o OrderForm mostra o erro onde já mostrava "pelo menos um serviço"
-  .refine((d) => d.services.length + d.products.length > 0, {
-    message: 'Adicione pelo menos um serviço ou produto',
+  .refine(
+    (d) =>
+      d.services.length +
+        d.products.length +
+        (d.packageSales?.keepIds.length ?? 0) +
+        (d.packageSales?.addPackageIds.length ?? 0) >
+      0,
+    {
+    message: 'Adicione pelo menos um serviço, produto ou pacote',
     path: ['services'],
   })
 

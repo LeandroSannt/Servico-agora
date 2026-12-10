@@ -58,11 +58,16 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM equipments WHERE id = ${equipmentId} AND client_id = ${id} FOR UPDATE`
       if (locked.length === 0) return null
-      const [usedByServices, usedByProducts] = await Promise.all([
+      // Qualquer vínculo com OS conta como uso: todos têm cascade no equipamento e
+      // apagá-lo levaria junto o histórico da OS (itens, km, recomendação, troca de peça)
+      const counts = await Promise.all([
         tx.orderServiceEquipment.count({ where: { equipmentId } }),
         tx.orderProductEquipment.count({ where: { equipmentId } }),
+        tx.orderEquipmentKm.count({ where: { equipmentId } }),
+        tx.orderRecommendation.count({ where: { equipmentId } }),
+        tx.componentReplacement.count({ where: { equipmentId, orderId: { not: null } } }),
       ])
-      if (usedByServices + usedByProducts > 0) {
+      if (counts.some((n) => n > 0)) {
         await tx.equipment.update({ where: { id: equipmentId }, data: { isActive: false } })
         return { archived: true }
       }

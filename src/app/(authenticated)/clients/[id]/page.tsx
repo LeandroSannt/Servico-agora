@@ -13,9 +13,10 @@ import { usePageState } from '@/hooks/use-pagination'
 import { useClient } from '@/hooks/api'
 import { useOrders } from '@/hooks/api/use-orders'
 import { useClientPackages } from '@/hooks/api'
-import { useClientEquipments, equipmentPhotoUrl } from '@/hooks/api'
+import { useClientEquipments } from '@/hooks/api'
 import ClientForm from '@/components/forms/ClientForm'
 import SellPackageModal from '@/components/packages/SellPackageModal'
+import { ClientEquipmentsManager } from '@/components/equipments/ClientEquipmentsModal'
 import { formatCurrency, formatPhone, formatDocument } from '@/lib/utils'
 import { useCanSeeValues } from '@/hooks/use-can-see-values'
 
@@ -47,7 +48,7 @@ export default function ClientDetailPage() {
   const { data: client, isLoading: clientLoading } = useClient(id)
   const { data: ordersData, isLoading: ordersLoading } = useOrders({ clientId: id, page: osPage, limit: OS_PAGE_SIZE })
   const { data: packagesData, isLoading: packagesLoading } = useClientPackages(id)
-  const { data: equipments = [], isLoading: equipLoading } = useClientEquipments(id)
+  const { data: equipments = [] } = useClientEquipments(id)
 
   if (clientLoading) {
     return (
@@ -254,53 +255,7 @@ export default function ClientDetailPage() {
 
       {/* Equipment Section */}
       <Section title="Equipamentos" icon={<Wrench className="h-5 w-5" />} count={equipments.length}>
-        {equipLoading ? (
-          <Loading />
-        ) : equipments.length === 0 ? (
-          <p className="text-sm text-gray-500 py-4">Nenhum equipamento cadastrado.</p>
-        ) : (
-          <div className="divide-y">
-            {equipments.map((e) => (
-              <div key={e.id} className="py-3 px-1">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-medium text-sm text-gray-900">
-                      {e.name}
-                      {!e.isActive && <Badge variant="secondary" className="ml-2 text-[10px]">Arquivado</Badge>}
-                    </p>
-                    <p className="text-xs text-gray-500 truncate">
-                      {[e.brand, e.model, e.color].filter(Boolean).join(' · ') || '—'}
-                      {e.serialNumber ? ` · Série ${e.serialNumber}` : ''}
-                    </p>
-                  </div>
-                </div>
-                {e.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {e.tags.map((t: string) => (
-                      <span key={t} className="rounded-full bg-blue-50 border border-blue-100 px-2 py-0.5 text-[10px] text-blue-800">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {e.photos && e.photos.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {e.photos.map((p: { id: string }) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={p.id}
-                        src={equipmentPhotoUrl(id, e.id, p.id)}
-                        alt={`Foto de ${e.name}`}
-                        className="h-12 w-12 rounded border object-cover"
-                      />
-                    ))}
-                  </div>
-                )}
-                {e.notes && <p className="text-xs text-gray-400 mt-1">{e.notes}</p>}
-              </div>
-            ))}
-          </div>
-        )}
+        <ClientEquipmentsManager clientId={id} />
       </Section>
 
       {/* Edit Modal */}
