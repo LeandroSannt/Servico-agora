@@ -137,8 +137,8 @@ Em Administração → Empresas, o interruptor **"Pagamento da OS"** fica embaix
 
 ### 6.3 Chave do Asaas da empresa
 
-A chave fica na própria empresa: em **Empresas**, na linha da empresa, clique em **"Colocar a chave"**
-(ou **"Configurar"**) embaixo de "Pagamento da OS"; no celular, menu **⋮ › Pagamento da OS**. Na janela,
+A chave fica na própria empresa: em **Empresas**, clique no ícone de engrenagem (**Configurações**) da
+empresa e abra a aba **"Pagamento da OS"**; no celular, menu **⋮ › Configurações**. Na aba,
 libere o pagamento pelo gateway, cole a chave de API da conta Asaas da empresa (Integrações › Chaves de API)
 e defina o máximo de parcelas no cartão (de 1 a 12). Não é preciso cadastrar webhook no Asaas. O sistema:
 
@@ -154,7 +154,7 @@ conta antiga e os clientes precisam ser recriados na conta nova (o sistema faz i
 
 ### 6.4 Webhook pausado ou removido
 
-Se o Asaas pausar ou remover o webhook da empresa, aparece um aviso na linha da empresa e na janela "Pagamento da OS" (tela Empresas),
+Se o Asaas pausar ou remover o webhook da empresa, aparece um aviso na linha da empresa e na aba "Pagamento da OS" das Configurações da empresa,
 com o botão **"Reativar"**. A checagem roda todo dia pelo cron de cobrança (`/api/cron/billing-reminders`)
 e também ao abrir a janela.
 
@@ -195,7 +195,7 @@ Alertas para a equipe:
 2. No `.env` local, defina `ASAAS_WEBHOOK_BASE_URL` com a URL do ngrok e reinicie o servidor
    (`ASAAS_ENV=sandbox` e a chave `\$aact_hmlg_...` do sandbox, como na seção 4).
 3. Em Empresas, libere o **Pagamento da OS** da empresa de teste.
-4. Em Empresas, clique em "Colocar a chave" na empresa de teste, cole a chave sandbox da conta e salve. O sistema deve mostrar
+4. Em Empresas, abra as Configurações (engrenagem) da empresa de teste, aba "Pagamento da OS", cole a chave sandbox da conta e salve. O sistema deve mostrar
    a chave com os 4 últimos caracteres e o webhook como ok.
 5. Finalize uma OS dessa empresa (valor maior que zero, cliente com CPF/CNPJ se necessário) e gere um Pix
    no bloco "Pagamento online" (botão "Gerar Pix").

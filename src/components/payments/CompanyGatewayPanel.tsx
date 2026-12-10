@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
-import { Button, Input, Modal } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import {
   usePaymentGateway,
   useSaveGatewayKey,
@@ -21,17 +21,9 @@ function formatChecked(iso: string | null) {
   return iso ? new Date(iso).toLocaleString('pt-BR') : null
 }
 
-// Pagamento da OS de uma empresa (super admin, na tela Empresas):
+// Pagamento da OS de uma matriz (super admin, janela de configurações da matriz):
 // liberar/desligar, chave do Asaas da empresa, máximo de parcelas e webhook
-export default function CompanyGatewayModal({
-  companyId,
-  companyName,
-  onClose,
-}: {
-  companyId: string
-  companyName: string
-  onClose: () => void
-}) {
+export default function CompanyGatewayPanel({ companyId }: { companyId: string }) {
   const { data: gateway, isLoading } = usePaymentGateway(companyId)
   const save = useSaveGatewayKey(companyId)
   const remove = useRemoveGatewayKey(companyId)
@@ -92,7 +84,7 @@ export default function CompanyGatewayModal({
   const checkedAt = formatChecked(gateway?.webhookCheckedAt ?? null)
 
   return (
-    <Modal isOpen onClose={onClose} title="Pagamento da OS" description={companyName} size="md">
+    <>
       {isLoading || !gateway ? (
         <div className="py-8 text-center text-sm text-gray-500">Carregando...</div>
       ) : (
@@ -181,9 +173,6 @@ export default function CompanyGatewayModal({
                 Remover chave
               </Button>
             )}
-            <Button variant="outline" onClick={onClose} className="justify-center">
-              Fechar
-            </Button>
             {gateway.enabled && (
               <Button onClick={handleSave} disabled={save.isPending} className="justify-center">
                 {save.isPending ? 'Salvando...' : 'Salvar'}
@@ -192,6 +181,6 @@ export default function CompanyGatewayModal({
           </div>
         </div>
       )}
-    </Modal>
+    </>
   )
 }

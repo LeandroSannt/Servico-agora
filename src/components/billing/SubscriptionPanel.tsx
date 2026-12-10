@@ -4,7 +4,7 @@
 
 import { useRef, useState } from 'react'
 import { ExternalLink, Copy, Check } from 'lucide-react'
-import { Button, Input, Select, Modal } from '@/components/ui'
+import { Button, Input, Select } from '@/components/ui'
 import {
   useSubscriptionDetail,
   useCreateSubscription,
@@ -12,7 +12,6 @@ import {
   useCancelSubscription,
   type SubscriptionInvoice,
 } from '@/hooks/api'
-import { formatCNPJ } from '@/lib/utils'
 import { formatBillingDate } from '@/lib/billing/banner'
 import { todayInSaoPaulo } from '@/lib/billing/dates'
 import {
@@ -140,7 +139,8 @@ function PaymentLinkBox({ invoices }: { invoices: SubscriptionInvoice[] }) {
   )
 }
 
-export default function SubscriptionDetailModal({ companyId, onClose }: { companyId: string; onClose: () => void }) {
+// Assinatura da empresa (super admin): situação, cobranças e ações. Usado na janela de configurações da matriz.
+export function SubscriptionPanel({ companyId }: { companyId: string }) {
   const { data: detail, isLoading, isError } = useSubscriptionDetail(companyId)
   const createMutation = useCreateSubscription()
   const actionMutation = useSubscriptionAction()
@@ -217,13 +217,7 @@ export default function SubscriptionDetailModal({ companyId, onClose }: { compan
   }
 
   return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      title={detail?.name ?? 'Assinatura'}
-      description={detail ? `CNPJ ${formatCNPJ(detail.cnpj)}` : undefined}
-      size="full"
-    >
+    <>
       {isLoading ? (
         <div className="flex items-center justify-center py-10">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
@@ -466,6 +460,6 @@ export default function SubscriptionDetailModal({ companyId, onClose }: { compan
           </section>
         </div>
       )}
-    </Modal>
+    </>
   )
 }

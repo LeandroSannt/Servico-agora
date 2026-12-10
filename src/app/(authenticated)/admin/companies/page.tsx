@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Building2, Edit, Trash2, MoreVertical, CreditCard, Wallet } from 'lucide-react'
+import { Plus, Search, Building2, Edit, Trash2, MoreVertical, Settings } from 'lucide-react'
 import { Button, Input, Badge, EmptyState, Modal, Select } from '@/components/ui'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table'
@@ -9,14 +9,12 @@ import CompanyForm from '@/components/forms/CompanyForm'
 import {
   useCompanies,
   useDeleteCompany,
-  useToggleCompanyGateway,
-  useGatewayWebhookAction,
   type CompanyBilling,
   type CompanyGateway,
 } from '@/hooks/api'
 import { formatCNPJ, formatPhone } from '@/lib/utils'
-import CompanyGatewayModal from '@/components/payments/CompanyGatewayModal'
-import SubscriptionDetailModal, { SituationBadge, valueText } from '@/components/billing/SubscriptionDetailModal'
+import CompanySettingsModal from '@/components/companies/CompanySettingsModal'
+import { SituationBadge, valueText } from '@/components/billing/SubscriptionPanel'
 import { SITUATION_LABELS } from '@/lib/billing/labels'
 import { GATEWAY_STATUS_LABELS, WEBHOOK_STATE_LABELS } from '@/lib/payments/labels'
 
@@ -37,68 +35,25 @@ function BillingCell({ billing }: { billing?: CompanyBilling }) {
   )
 }
 
-// Pagamento da OS pelo gateway: situação + interruptor de liberação (só o super admin liga/desliga)
-const GATEWAY_SHORT_LABELS = { DESLIGADO: 'Desligado', AGUARDANDO_CHAVE: 'Liberado', ATIVO: 'Ativo' } as const
+// Pagamento da OS pelo gateway: só a situação (a configuração fica na janela Configurações)
+const GATEWAY_SHORT_LABELS = { DESLIGADO: 'Desligado', AGUARDANDO_CHAVE: 'Sem chave', ATIVO: 'Ativo' } as const
 const WEBHOOK_SHORT_LABELS = { OK: 'Webhook ok', PAUSADO: 'Webhook pausado', REMOVIDO: 'Webhook removido' } as const
 
-function GatewayCell({
-  companyId,
-  gateway,
-  compact = false,
-  onConfigure,
-}: {
-  companyId: string
-  gateway?: CompanyGateway
-  compact?: boolean
-  onConfigure: () => void
-}) {
-  const toggle = useToggleCompanyGateway()
-  const reactivate = useGatewayWebhookAction(companyId)
-  if (!gateway) return <span className="text-gray-500">-</span>
-  const on = gateway.status !== 'DESLIGADO'
+function GatewayStatus({ gateway }: { gateway?: CompanyGateway }) {
+  if (!gateway) return null
   const broken = gateway.webhookState === 'PAUSADO' || gateway.webhookState === 'REMOVIDO'
   return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-label={on ? 'Desligar o pagamento pelo gateway' : 'Liberar o pagamento pelo gateway'}
-          disabled={toggle.isPending}
-          onClick={() => toggle.mutate({ companyId, enabled: !on })}
-          className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-gray-300'}`}
-        >
-          <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${on ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
-        <span className="whitespace-nowrap text-xs text-gray-700" title={GATEWAY_STATUS_LABELS[gateway.status]}>
-          {compact ? GATEWAY_SHORT_LABELS[gateway.status] : GATEWAY_STATUS_LABELS[gateway.status]}
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={onConfigure}
-        className="text-xs font-medium text-blue-700 hover:underline"
-      >
-        {gateway.status === 'AGUARDANDO_CHAVE' ? 'Colocar a chave' : 'Configurar'}
-      </button>
-      {toggle.isError && <p className="text-xs text-red-700">Não foi possível alterar</p>}
+    <p className="text-xs text-gray-500" title={GATEWAY_STATUS_LABELS[gateway.status]}>
+      Pagamento da OS:{' '}
+      <span className={gateway.status === 'ATIVO' ? 'text-green-700' : 'text-gray-700'}>
+        {GATEWAY_SHORT_LABELS[gateway.status]}
+      </span>
       {broken && gateway.webhookState && (
-        <p className="text-xs text-red-700">
-          <span className="whitespace-nowrap" title={WEBHOOK_STATE_LABELS[gateway.webhookState]}>
-            {compact ? WEBHOOK_SHORT_LABELS[gateway.webhookState] : WEBHOOK_STATE_LABELS[gateway.webhookState]}
-          </span>{' '}
-          <button
-            type="button"
-            className="font-medium underline disabled:opacity-50"
-            disabled={reactivate.isPending}
-            onClick={() => reactivate.mutate('reactivate')}
-          >
-            Reativar
-          </button>
-        </p>
+        <span className="block text-red-700" title={WEBHOOK_STATE_LABELS[gateway.webhookState]}>
+          {WEBHOOK_SHORT_LABELS[gateway.webhookState]}
+        </span>
       )}
-    </div>
+    </p>
   )
 }
 
@@ -149,8 +104,7 @@ export default function CompaniesPage() {
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [billingStatus, setBillingStatus] = useState('')
-  const [subscriptionCompanyId, setSubscriptionCompanyId] = useState<string | null>(null)
-  const [gatewayCompany, setGatewayCompany] = useState<{ id: string; name: string } | null>(null)
+  const [settingsCompany, setSettingsCompany] = useState<Company | null>(null)
 
   const { data: companiesData, isLoading: loading } = useCompanies({ search, limit: 50, billingStatus })
   const deleteMutation = useDeleteCompany()
@@ -222,23 +176,13 @@ export default function CompaniesPage() {
                 </button>
                 <button
                   onClick={() => {
-                    setSubscriptionCompanyId(company.id)
+                    setSettingsCompany(company)
                     setOpenActionsId(null)
                   }}
                   className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
                 >
-                  <CreditCard className="h-4 w-4" />
-                  Assinatura
-                </button>
-                <button
-                  onClick={() => {
-                    setGatewayCompany({ id: company.id, name: company.name })
-                    setOpenActionsId(null)
-                  }}
-                  className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                >
-                  <Wallet className="h-4 w-4" />
-                  Pagamento da OS
+                  <Settings className="h-4 w-4" />
+                  Configurações
                 </button>
                 <button
                   onClick={() => {
@@ -267,24 +211,9 @@ export default function CompaniesPage() {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setSubscriptionCompanyId(company.id)}
-        className="w-full flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-left hover:bg-gray-50"
-      >
+      <div className="space-y-1 rounded-lg border border-gray-200 px-3 py-2">
         <BillingCell billing={company.billing} />
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-700">
-          <CreditCard className="h-4 w-4" /> Assinatura
-        </span>
-      </button>
-
-      <div className="rounded-lg border border-gray-200 px-3 py-2">
-        <p className="mb-1 text-xs text-gray-500">Pagamento da OS</p>
-        <GatewayCell
-          companyId={company.id}
-          gateway={company.gateway}
-          onConfigure={() => setGatewayCompany({ id: company.id, name: company.name })}
-        />
+        <GatewayStatus gateway={company.gateway} />
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t">
@@ -420,31 +349,22 @@ export default function CompaniesPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <button
-                          type="button"
-                          onClick={() => setSubscriptionCompanyId(company.id)}
-                          className="group text-left"
-                          title="Abrir a assinatura da empresa"
-                        >
+                        <div className="space-y-1">
                           <BillingCell billing={company.billing} />
-                          <span className="mt-1 block text-xs font-medium text-blue-700 group-hover:underline">
-                            {company.billing?.situation === 'SEM_ASSINATURA' || company.billing?.situation === 'CANCELADA'
-                              ? 'Criar assinatura'
-                              : 'Gerenciar'}
-                          </span>
-                        </button>
-                        <div className="mt-2 border-t border-gray-100 pt-2">
-                          <p className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Pagamento da OS</p>
-                          <GatewayCell
-                            companyId={company.id}
-                            gateway={company.gateway}
-                            compact
-                            onConfigure={() => setGatewayCompany({ id: company.id, name: company.name })}
-                          />
+                          <GatewayStatus gateway={company.gateway} />
                         </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setSettingsCompany(company)}
+                            aria-label="Configurações da empresa"
+                            title="Configurações (assinatura, pagamento da OS)"
+                          >
+                            <Settings className="w-4 h-4" />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
@@ -491,22 +411,12 @@ export default function CompaniesPage() {
         />
       </Modal>
 
-      {/* Assinatura da empresa */}
-      {subscriptionCompanyId && (
-        <SubscriptionDetailModal
-          key={subscriptionCompanyId}
-          companyId={subscriptionCompanyId}
-          onClose={() => setSubscriptionCompanyId(null)}
-        />
-      )}
-
-      {/* Pagamento da OS da empresa (chave do Asaas) */}
-      {gatewayCompany && (
-        <CompanyGatewayModal
-          key={gatewayCompany.id}
-          companyId={gatewayCompany.id}
-          companyName={gatewayCompany.name}
-          onClose={() => setGatewayCompany(null)}
+      {/* Configurações da matriz: assinatura, pagamento da OS (e futuras, como o WhatsApp bot) */}
+      {settingsCompany && (
+        <CompanySettingsModal
+          key={settingsCompany.id}
+          company={settingsCompany}
+          onClose={() => setSettingsCompany(null)}
         />
       )}
 
